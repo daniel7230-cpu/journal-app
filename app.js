@@ -383,8 +383,9 @@ function personRow(p){
     const schools = [['초등학교','초',7], ['중학교','중',13], ['고등학교','고',16], ['대학교','대',19]].map(([name, short, n]) => ({name, short, date: noon(birth.getFullYear() + n, 2, 2)}));
     const ahead = schools.filter(s => s.date >= today), next = ahead[0];
     const later = ahead.slice(1).map(s => `${s.short} ${s.date.getFullYear()}`).join(' · ');
-    return row(next ? dday(between(today, next.date)) : `${age}세`, next ? `${p.name} ${next.name} 입학` : p.name,
-      next && `${next.date.getFullYear()}년 3월 · ${span(today, next.date)} 남음`, `태어난 지 ${days} · 만 ${age}세`, later && `이후 입학: ${later}`);
+    // 크게는 태어난 지 며칠째인지, 아래에는 다음에 들어갈 학교의 입학 연도만
+    return row(days, p.name, `${dot(birth)} 태어남 · 만 ${age}세`,
+      next && `${next.name} 입학 ${next.date.getFullYear()}년`, later && `이후 입학: ${later}`);
   }
   const marks = [['환갑',60], ['칠순',69], ['팔순',79], ['구순',89]].map(([name, n]) => ({name, n, date: solarOf(p.year + n, p.month, p.day, p.lunar)}));
   const next = marks.find(m => m.date && m.date >= today);
@@ -395,7 +396,7 @@ function familyPanel(){
   const order = ['child', 'wedding', 'parent'];
   const list = [...homeSet.people].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   return panel('가족 시간표', [btn('', '+ 가족', () => openPerson())],
-    ...(list.length ? list.map(personRow) : [el('div','empty','자녀·부모님 생일과 결혼한 날을 등록하면 입학, 환갑·칠순, 결혼 며칠째를 보여 드려요.')]));
+    ...(list.length ? list.map(personRow) : [el('div','empty','자녀·부모님 생일과 결혼한 날을 등록하면 태어난 지·결혼한 지 며칠째, 환갑·칠순을 보여 드려요.')]));
 }
 
 // ---- 홈 화면: 챙길 것 (금액 없이 시기만)
