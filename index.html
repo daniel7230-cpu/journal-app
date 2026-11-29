@@ -217,6 +217,12 @@ button:disabled{opacity:.55;cursor:default}
 .table .cell:hover{background:var(--hover)}
 @media (max-width:480px){.table table th,.table table td{padding-left:3px;padding-right:3px;font-size:11.5px;letter-spacing:-.02em}.table .cell{padding:2px 3px;font-size:11.5px}}
 @media (min-width:900px){.home{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.home .wide{grid-column:1/-1}}
+/* 가족 · 기념일 */
+.row.fam{grid-template-columns:64px minmax(0,1fr)}
+.row.fam time{align-self:start;white-space:nowrap}
+.row.fam small.more{color:var(--ink2)}
+.alert .link{display:block;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.alert .sub{display:block}
 .item{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:4px 0}
 .item .name{flex:1;min-width:0;text-align:left;background:transparent;border:0;border-radius:6px;padding:4px 6px;color:var(--ink);overflow-wrap:anywhere}
 .item .name:hover{background:var(--hover)}

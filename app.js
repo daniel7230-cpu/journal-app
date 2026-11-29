@@ -198,11 +198,33 @@ function upcoming(a){
   }
   nextCache.set(key, found); return found;
 }
-const soonest = () => annis.map(a => ({a, next: upcoming(a)})).filter(x => x.next).sort((x,y) => x.next.left - y.next.left);
+// 가족(자녀·부모님·결혼)의 생일·기념일과 기념일 목록을 하나로 모음.
+// 같은 날짜에 같은 사람(결혼은 이름에 '결혼')인 기념일은 가족 쪽과 한 줄로 합침. 저장된 자료는 그대로 둠
+const bare = s => norm(s).replace(/(생일|생신|기념일)$/, '');
+const sameOne = (a, p) => a.month === p.month && a.day === p.day && !!a.lunar === !!p.lunar
+  && (p.kind === 'wedding' ? /결혼/.test(a.name) : isBirthday(a) && [norm(p.name), norm(p.name) + '이'].includes(bare(a.name)));
+function allDays(){
+  const used = new Set();
+  const family = homeSet.people.map(p => {
+    const a = annis.find(x => !used.has(x.id) && sameOne(x, p));
+    if (a) used.add(a.id);
+    const name = a ? a.name : p.kind === 'wedding' ? (/기념일/.test(p.name) ? p.name : `${p.name}기념일`) : `${p.name} ${p.kind === 'parent' ? '생신' : '생일'}`;
+    return {name, month: p.month, day: p.day, year: p.year, lunar: p.lunar, person: p};
+  });
+  return [...family, ...annis.filter(a => !used.has(a.id))];
+}
+// 태어날 날·결혼할 날이 아직이면 그날까지 셈
+function nextOf(a){
+  const p = a.person, first = p && solarOf(p.year, p.month, p.day, p.lunar);
+  return first && first > today ? {date: iso(first), left: between(today, first), nth: 0, soon: true} : upcoming(a);
+}
+const openDay = a => a.person ? openPerson(a.person) : openAnni(a);
+const soonest = () => allDays().map(a => ({a, next: nextOf(a)})).filter(x => x.next).sort((x,y) => x.next.left - y.next.left);
 const dday = n => n <= 0 ? 'D-DAY' : `D-${n}`;
 // 이름에 '생일'·'생신'이 있으면 시작한 해를 태어난 해로 보고 그날의 만 나이를 보여 줌
 const isBirthday = a => /생일|생신/.test(a.name);
 const anniSub = (a, n) => [nice(n.date), a.lunar ? `음력 ${a.month}/${a.day}` : '', n.nth ? (isBirthday(a) ? `만 ${n.nth}세` : `${n.nth}주년`) : ''].filter(Boolean).join(' · ');
+const dayWhen = (a, n) => n.soon ? `${dot(toDate(n.date))} 예정` : anniSub(a, n);
 
 // ---- 틱틱 개인일정 (읽기 전용)
 const daysLeft = s => Math.round((toDate(s) - today) / 86400000);
@@ -210,7 +232,7 @@ const daysLeft = s => Math.round((toDate(s) - today) / 86400000);
 const norm = s => s.replace(/\([^)]*\)/g, '').replace(/\s+/g, '').toLowerCase();
 const same = (a, b) => { a = norm(a); b = norm(b); return a.length > 1 && b.length > 1 && (a.includes(b) || b.includes(a)); };
 const recordFor = p => records.find(r => r.planId === p.id || (r.date >= p.date && r.date <= p.end && same(r.title, p.title)));
-const inAnni = p => annis.some(a => onDate(a, toDate(p.date)) && same(a.name, p.title));
+const inAnni = p => allDays().some(a => onDate(a, toDate(p.date)) && same(a.name, p.title));
 const shown = () => plans.filter(p => !recordFor(p) && !inAnni(p));
 // 다가오는 일정은 기록이 있어도 D-day 알림을 남김
 const coming = () => plans.filter(p => p.end >= TODAY && !inAnni(p)).sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
@@ -299,13 +321,14 @@ function chips(list, current, run){
   return box;
 }
 function alertCard(){
-  const box = el('section','alert glass'), list = soonest(), row = el('div','next');
-  if (!list.length) { add(row, btn('', '+ 기념일', () => openAnni())); add(box, el('div','dday','♥'), el('span','sub','기념일을 등록하면 가장 가까운 날을 여기에 보여 드려요.'), row, planLine()); return box; }
-  const [first, ...rest] = list, w = el('div');
-  add(w, el('strong','', first.next.left === 0 ? `오늘은 ${first.a.name}` : first.a.name), el('span','sub', anniSub(first.a, first.next)));
-  for (const x of rest.slice(0,2)) { const b = btn('', undefined, () => openAnni(x.a)); add(b, el('b','', dday(x.next.left)), x.a.name); row.append(b); }
-  row.append(btn('', '+ 기념일', () => openAnni()));
-  add(box, el('div','dday', dday(first.next.left)), w, row, planLine()); return box;
+  const box = el('section','alert glass'), first = soonest()[0];
+  if (!first) {
+    const row = el('div','next'); row.append(btn('', '+ 기념일', () => openAnni()));
+    add(box, el('div','dday','♥'), el('span','sub','가족이나 기념일을 등록하면 가장 가까운 날을 여기에 보여 드려요.'), row, planLine()); return box;
+  }
+  const {a, next} = first, w = btn('link', undefined, () => openDay(a));
+  add(w, el('strong','', next.left === 0 ? `오늘은 ${a.name}` : a.name), el('span','sub', dayWhen(a, next)), ...dayLines(a).map(t => el('span','sub', t)));
+  add(box, el('div','dday', dday(next.left)), w, planLine()); return box;
 }
 // 한 줄 적기. 화면을 다시 그려도 적던 내용은 남음
 const draft = {id:'', cat:'', date:'', title:'', amount:'', error:'', busy:false};
@@ -363,40 +386,38 @@ function solarOf(year, month, day, lunar){
   }
   return solarCache.get(key);
 }
-function personRow(p){
-  const birth = solarOf(p.year, p.month, p.day, p.lunar);
-  const row = (when, title, ...lines) => {
-    const b = btn('row', undefined, () => openPerson(p)), w = el('span');
-    add(w, title, ...lines.filter(Boolean).map(t => el('small','', t))); add(b, el('time','', when), w); return b;
-  };
-  if (!birth) return row('?', p.name, '음력은 1900년부터 2100년까지 계산할 수 있어요.');
-  if (birth > today) return row(dday(between(today, birth)), p.name, `${dot(birth)} 예정`);
-  const days = `${(between(birth, today) + 1).toLocaleString('ko-KR')}일째`;
-  const age = today.getFullYear() - birth.getFullYear() - (today < noon(today.getFullYear(), birth.getMonth(), birth.getDate()) ? 1 : 0);
+// 가족에게만 덧붙이는 줄: 태어난 지·결혼한 지, 학교 입학, 환갑·칠순·팔순
+function dayLines(a){
+  const p = a.person; if (!p) return [];
+  const first = solarOf(p.year, p.month, p.day, p.lunar);
+  if (!first || first > today) return [];
+  const days = `${(between(first, today) + 1).toLocaleString('ko-KR')}일째`;
   if (p.kind === 'wedding') {
-    let y = Y, next = solarOf(y, p.month, p.day, p.lunar);
-    while (next && (next < today || y <= p.year)) next = solarOf(++y, p.month, p.day, p.lunar);
-    return row(next ? dday(between(today, next)) : '?', `${p.name} ${y - p.year}주년`, next && `${dot(next)} (${WEEK[next.getDay()]})`, `결혼한 지 ${days}`);
+    const long = span(first, today);
+    return [`결혼한 지 ${days}${long.endsWith('일') ? '' : ` · ${long}`}`];
   }
   if (p.kind === 'child') {
     // 태어난 해 + 7년 3월에 초등학교 (조기 입학·유예는 반영하지 않음)
-    const schools = [['초등학교','초',7], ['중학교','중',13], ['고등학교','고',16], ['대학교','대',19]].map(([name, short, n]) => ({name, short, date: noon(birth.getFullYear() + n, 2, 2)}));
+    const schools = [['초등학교','초',7], ['중학교','중',13], ['고등학교','고',16], ['대학교','대',19]].map(([name, short, n]) => ({name, short, date: noon(first.getFullYear() + n, 2, 2)}));
     const ahead = schools.filter(s => s.date >= today), next = ahead[0];
     const later = ahead.slice(1).map(s => `${s.short} ${s.date.getFullYear()}`).join(' · ');
-    // 크게는 태어난 지 며칠째인지, 아래에는 다음에 들어갈 학교의 입학 연도만
-    return row(days, p.name, `${dot(birth)} 태어남 · 만 ${age}세`,
-      next && `${next.name} 입학 ${next.date.getFullYear()}년`, later && `이후 입학: ${later}`);
+    return [`태어난 지 ${days} · ${dot(first)} 태어남`, next && `${next.name} 입학 ${next.date.getFullYear()}년`, later && `이후 입학: ${later}`].filter(Boolean);
   }
+  const age = today.getFullYear() - first.getFullYear() - (today < noon(today.getFullYear(), first.getMonth(), first.getDate()) ? 1 : 0);
   const marks = [['환갑',60], ['칠순',69], ['팔순',79], ['구순',89]].map(([name, n]) => ({name, n, date: solarOf(p.year + n, p.month, p.day, p.lunar)}));
   const next = marks.find(m => m.date && m.date >= today);
-  return row(next ? dday(between(today, next.date)) : `${age}세`, next ? `${p.name} ${next.name} (만 ${next.n}세)` : p.name,
-    next && `${dot(next.date)} · ${span(today, next.date)} 남음`, `지금 만 ${age}세${p.lunar ? ' · 음력 생일' : ''}`);
+  return [next && `${next.name} (만 ${next.n}세) ${dot(next.date)} · ${between(today, next.date) > 0 ? `${span(today, next.date)} 남음` : '오늘'}`, `지금 만 ${age}세`].filter(Boolean);
 }
+function dayRow({a, next}){
+  const b = btn('row fam', undefined, () => openDay(a)), w = el('span');
+  add(w, a.name, el('small','', dayWhen(a, next)), ...dayLines(a).map(t => el('small','more', t)));
+  add(b, el('time','', dday(next.left)), w); return b;
+}
+// 가장 가까운 하루는 맨 위 알림에 있으므로 그다음부터 보여 줌
 function familyPanel(){
-  const order = ['child', 'wedding', 'parent'];
-  const list = [...homeSet.people].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
-  return panel('가족 시간표', [btn('', '+ 가족', () => openPerson())],
-    ...(list.length ? list.map(personRow) : [el('div','empty','자녀·부모님 생일과 결혼한 날을 등록하면 태어난 지·결혼한 지 며칠째, 환갑·칠순을 보여 드려요.')]));
+  const list = soonest();
+  return panel('가족 · 기념일', [btn('', '+ 가족', () => openPerson()), btn('', '+ 기념일', () => openAnni())],
+    ...(list.length > 1 ? list.slice(1).map(dayRow) : [el('div','empty', list.length ? '다른 가족·기념일은 아직 없어요.' : '자녀·부모님 생일과 결혼한 날, 기념일을 등록하면 가까운 순서로 보여 드려요.')]));
 }
 
 // ---- 홈 화면: 챙길 것 (금액 없이 시기만)
@@ -713,7 +734,7 @@ const VIEWS = {
     const start = new Date(month.getFullYear(), month.getMonth(), 1 - month.getDay(), 12);
     const cells = Math.ceil((month.getDay() + new Date(month.getFullYear(), month.getMonth()+1, 0).getDate()) / 7) * 7;
     const visible = shown();
-    const onDay = key => ({v: records.filter(r => r.date === key), a: annis.filter(a => onDate(a, toDate(key))), p: visible.filter(p => p.date <= key && key <= p.end)});
+    const onDay = key => ({v: records.filter(r => r.date === key), a: allDays().filter(a => onDate(a, toDate(key))), p: visible.filter(p => p.date <= key && key <= p.end)});
     for (let i = 0; i < cells; i++) {
       const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 12), key = iso(d), found = onDay(key), b = btn('day', undefined, () => { picked = key; render(); }), marks = el('span','marks');
       if (d.getMonth() !== month.getMonth()) b.classList.add('out'); if (key === TODAY) b.classList.add('today'); if (found.a.length) b.classList.add('anni');
@@ -726,13 +747,12 @@ const VIEWS = {
     }
     const found = onDay(picked), move = n => { month = new Date(month.getFullYear(), month.getMonth()+n, 1, 12); render(); };
     const prev = btn('', '‹', () => move(-1)), next = btn('', '›', () => move(1)); prev.id = 'prev'; next.id = 'next'; prev.setAttribute('aria-label','이전 달'); next.setAttribute('aria-label','다음 달');
-    const anniRows = soonest().map(({a, next}) => { const b = btn('row', undefined, () => openAnni(a)), w = el('span'); add(w, a.name, el('small','', anniSub(a, next))); add(b, el('time','', dday(next.left)), w, el('span')); return b; });
     const two = el('div','two');
     add(two, panel(`${month.getFullYear()}년 ${month.getMonth()+1}월`, [prev, next], grid,
         el('p','note','♥ 기념일 · ■ 개인일정 · ● 기록 (겹치는 일정은 하나만 보여요)'),
-        el('h3','', nice(picked)), ...found.a.map(a => btn('', `♥ ${a.name}`, () => openAnni(a))), ...found.p.map(planRow), ...(found.v.length ? found.v.map(r => line(r)) : [el('div','empty','이 날은 기록이 없어요.')]), btn('', '+ 이 날 기록 추가', () => openRecord(null, null, picked))),
+        el('h3','', nice(picked)), ...found.a.map(a => btn('', `♥ ${a.name}`, () => openDay(a))), ...found.p.map(planRow), ...(found.v.length ? found.v.map(r => line(r)) : [el('div','empty','이 날은 기록이 없어요.')]), btn('', '+ 이 날 기록 추가', () => openRecord(null, null, picked))),
       add(el('div','view'),
-        panel('기념일', [btn('', '+ 기념일', () => openAnni())], ...(anniRows.length ? anniRows : [el('div','empty','등록한 기념일이 없어요.')])),
+        familyPanel(),
         planPanel()));
     return [alertCard(), two];
   },
@@ -750,9 +770,9 @@ function render(){
   const now = document.activeElement, keep = $('view').contains(now) && now.id ? {id: now.id, from: now.selectionStart, to: now.selectionEnd} : null;
   if (words) {
     const parts = words.toLowerCase().split(/\s+/).filter(Boolean), found = records.filter(r => parts.every(w => wordsOf(r).includes(w)));
-    const marked = annis.filter(a => parts.every(w => a.name.toLowerCase().includes(w)));
+    const marked = allDays().filter(a => parts.every(w => a.name.toLowerCase().includes(w)));
     const planned = shown().filter(p => parts.every(w => `${p.title} 개인일정 ${p.date}`.toLowerCase().includes(w)));
-    $('view').replaceChildren(panel(`'${words}' 찾은 결과 ${found.length + marked.length + planned.length}건`, [], ...marked.map(a => btn('', `♥ ${a.name}`, () => openAnni(a))), ...planned.map(planRow)), ...(found.length || !(marked.length + planned.length) ? archive(found) : []));
+    $('view').replaceChildren(panel(`'${words}' 찾은 결과 ${found.length + marked.length + planned.length}건`, [], ...marked.map(a => btn('', `♥ ${a.name}`, () => openDay(a))), ...planned.map(planRow)), ...(found.length || !(marked.length + planned.length) ? archive(found) : []));
   } else $('view').replaceChildren(...VIEWS[tab]());
   if (keep) { const e = $(keep.id); if (e) { e.focus({preventScroll:true}); if (typeof keep.from === 'number') try { e.setSelectionRange(keep.from, keep.to); } catch {} } }
 }
