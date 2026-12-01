@@ -757,16 +757,22 @@ const childDays = date => homeSet.people.filter(p => p.kind === 'child').map(p =
   const born = solarOf(p.year, p.month, p.day, p.lunar), d = toDate(date);
   return born && born <= d ? `${p.name} 태어난 지 ${(between(born, d) + 1).toLocaleString('ko-KR')}일째` : '';
 }).filter(Boolean);
-// 가로 사진 두 장은 위아래로, 세로 사진이 있으면 나란히
+// 사진이 대부분 세로인지 가로인지에 맞춰 칸 모양을 정함 (덜 잘리게)
 function arrange(box){
   const imgs = [...box.querySelectorAll('img')];
-  if (imgs.length === 2 && imgs.every(i => i.naturalWidth)) box.classList.toggle('stack', imgs.every(i => i.naturalWidth >= i.naturalHeight));
+  if (!imgs.every(i => i.naturalWidth)) return;
+  const most = fits => imgs.filter(fits).length * 2 > imgs.length;
+  box.classList.toggle('tall', most(i => i.naturalHeight > i.naturalWidth * 1.1));
+  box.classList.toggle('wide', most(i => i.naturalWidth > i.naturalHeight * 1.1));
 }
 function diaryPhotos(list){
-  const box = el('div', `dpics n${Math.min(list.length, 3)}`);
+  const box = el('div', `dpics ${list.length < 5 ? `n${list.length}` : 'many'}`);
+  // 5장부터: 3장씩 채우고, 남는 수에 맞춰 앞의 2장 또는 4장은 두 칸 줄로
+  const halves = list.length < 5 ? 0 : [0, 4, 2][list.length % 3];
   list.forEach((photo, n) => {
     const b = btn('dpic', undefined, () => viewPhoto(list, n, false)), img = el('img'), [full, small] = photo.split(':');
     b.setAttribute('aria-label', `사진 ${n+1} 크게 보기`); img.alt = `사진 ${n+1}`; img.dataset.photo = full; img.dataset.small = small;
+    if (n < halves) b.classList.add('half');
     img.onload = () => arrange(box); b.append(img); box.append(b); paint(img); watch(img);
   });
   return box;
