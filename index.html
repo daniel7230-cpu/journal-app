@@ -227,7 +227,8 @@ dialog textarea{resize:vertical}
 .pager select{font-size:15px;min-height:38px}
 .pager button{min-width:44px;font-size:18px}
 /* 일기장: A5 하루 한 쪽. 담을 것이 많은 날은 쪽이 길어짐 */
-.dpage{flex:none;align-self:center;width:100%;max-width:600px;aspect-ratio:148/210;background:#fff;color:#1f2933;border-radius:4px;position:relative;padding:26px 22px 16px 34px;display:flex;flex-direction:column;gap:12px;box-shadow:0 8px 28px rgba(0,0,0,.45)}
+/* 쪽 높이는 내용만큼. 짧은 날도 A5 모양이 되게 최소 높이만 둠 (aspect-ratio 는 일부 폰에서 사진을 받은 뒤 안 늘어남) */
+.dpage{flex:none;align-self:center;width:100%;max-width:600px;min-height:min(calc((100vw - 32px) * 1.419),852px);background:#fff;color:#1f2933;border-radius:4px;position:relative;padding:26px 22px 16px 34px;display:flex;flex-direction:column;gap:12px;box-shadow:0 8px 28px rgba(0,0,0,.45)}
 .dpage::before{content:"";position:absolute;left:0;top:0;bottom:0;width:12px;border-radius:4px 0 0 4px;background:linear-gradient(#1d6f78,#79b8ae)}
 .dhead{display:flex;gap:16px;align-items:flex-end}
 .dnum{font:700 clamp(56px,15vw,84px)/.86 "Playfair Display",Georgia,serif;color:#1d6f78}
@@ -248,7 +249,9 @@ dialog textarea{resize:vertical}
 .dpage .dpic{display:block;width:100%;padding:0;min-height:0;border:0;border-radius:2px;background:#f2f4f5}
 .dpic img{display:block;width:100%;height:auto;min-height:48px;object-fit:contain}
 .dpics.n1 .dpic,.dpics.n3 .dpic:first-child,.dpics.stack .dpic{grid-column:1/-1}
-.dpics.n1 img,.dpics.n3 .dpic:first-child img{max-height:min(520px,70vh)}
+/* 크게 보이는 사진은 화면의 절반을 넘지 않게 (자르지 않고 줄임, 누르면 크게) */
+.dpics.n1 .dpic,.dpics.n3 .dpic:first-child{background:transparent}
+.dpics.n1 img,.dpics.n3 .dpic:first-child img{max-height:clamp(220px,42vh,360px)}
 .dtext{border-top:2px solid #1f2933;padding-top:12px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.95;font-size:15px;color:#2f3c45}
 .dacts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 .dpage button{background:#fff;border-color:#cfd9de;color:#34414b;font-size:13px;min-height:32px;padding:1px 12px}
