@@ -81,7 +81,7 @@ function apply(data){
   records = data.records; annis = data.annis; skipped = data.skipped || 0;
   cats = data.cats; types = data.types; planCat = data.planCat; homeSet = data.home;
   lockState = data.lock; if (!lockState.open) token = '';
-  links = {sheet: data.sheetUrl, folder: data.folderUrl}; ready = true; loadedAt = Date.now();
+  links = {sheet: data.sheetUrl, folder: data.folderUrl}; ready = true; loadedAt = Date.now(); quick.fresh();
   const names = recordCats();
   if (filter !== '전체' && !names.includes(filter)) filter = '전체';
   if (!names.includes(draft.cat)) { draft.cat = names[0]; draft.id = ''; }
@@ -113,6 +113,7 @@ async function loadPlans(){
   render();
 }
 function drawState(){
+  if (quick.draw($('state'))) return;
   const box = $('state'), text = loadError ? `불러오지 못했어요. ${loadError}` : !ready ? '구글 드라이브에서 불러오는 중이에요…' : skipped ? `시트에서 날짜나 내용이 빠진 ${skipped}줄은 표시하지 않았어요.` : '';
   box.replaceChildren(...(text ? [el('span','', text), loadError ? btn('', '다시 시도', load) : null].filter(Boolean) : []));
   box.hidden = !text; box.classList.toggle('bad', !!loadError);
@@ -926,6 +927,7 @@ const VIEWS = {
 const NAV = [['home','⌂','홈'], ['list','▤','기록'], ['diary','✎','일기'], ['anni','♥','기념일'], ['set','⚙','설정']];
 function go(name){ tab = name; words = ''; $('q').value = ''; if (name === 'set') enterSettings(); render(); scrollTo({top:0}); }
 function render(){
+  quick.keep();
   drawState();
   const setting = ready && tab === 'set' && !words;
   $('add').hidden = !ready || setting; $('setbox').hidden = !setting; $('view').hidden = setting;
@@ -1328,7 +1330,7 @@ document.addEventListener('visibilitychange', () => {
   if (token && hiddenAt && Date.now() - hiddenAt > 120000) lockNow();
   const was = TODAY; setToday(); tick();
   if (was !== TODAY) { if (picked === was) picked = TODAY; render(); }
-  if (Date.now() - loadedAt > 60000 && !saving && !document.querySelector('dialog[open]')) load();
+  if (Date.now() - loadedAt > 60000 && !saving && !document.querySelector('dialog[open]') && quick.may()) load();
 });
 
 // ---- 우주 배경과 시계 (업무 대시보드와 같은 시각별 색)
@@ -1355,7 +1357,7 @@ function draw(t){
     ctx.fillStyle = `rgba(${s.c},${a})`; ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,6.2832); ctx.fill(); }
 }
 const still = matchMedia('(prefers-reduced-motion: reduce)');
-makeStars(); draw(0); tick(); render(); load();
+makeStars(); draw(0); tick(); render(); quick.start();
 setInterval(() => { if (!still.matches && !document.hidden) draw(performance.now()); }, 140);
 setInterval(tick, 15000);
 setInterval(() => { if (token && Date.now() - unlockedAt > 1750000) lockNow(); }, 20000);
