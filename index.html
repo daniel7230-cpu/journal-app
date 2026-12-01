@@ -18,7 +18,7 @@
   --panel:rgba(13,16,36,.66); --line:rgba(180,192,255,.18); --line2:rgba(180,192,255,.4); --hover:rgba(150,165,255,.1);
   --a:#a99bff; --b:#6fd3ff; --ok:#7fe3c0; --warn:#ffd08a; --love:#ff9cc0; --planet:#8f7bff;
   --neb1:rgba(112,72,232,.34); --neb2:rgba(36,128,210,.24); --neb3:rgba(190,70,170,.16);
-  --k-money:#ffd08a; --k-car:#6fd3ff; --k-memo:#c0b4ff; --k-visit:#7fe3c0;
+  --k-money:#ffd08a; --k-car:#6fd3ff; --k-memo:#c0b4ff; --k-diary:#7fe3c0;
   --font:"Pretendard","Segoe UI Variable Text","Segoe UI","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
   --num:"Bahnschrift","Segoe UI Variable Display","Segoe UI",var(--font);
 }
@@ -87,7 +87,7 @@ nav button[aria-current="page"]{color:var(--ink);background:color-mix(in srgb,va
 .amt{font-family:var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
 .in{color:var(--ok)}
 .tag{display:inline-block;font-size:11.5px;border:1px solid currentColor;border-radius:99px;padding:0 7px;margin-right:6px;white-space:nowrap}
-.k-money{color:var(--k-money)} .k-car{color:var(--k-car)} .k-memo{color:var(--k-memo)} .k-visit{color:var(--k-visit)}
+.k-money{color:var(--k-money)} .k-car{color:var(--k-car)} .k-memo{color:var(--k-memo)} .k-diary{color:var(--k-diary)}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chips button{min-height:32px;padding:2px 12px;font-size:13px}
 button[aria-pressed="true"]{background:color-mix(in srgb,var(--a) 30%,transparent);border-color:var(--a);color:var(--ink)}
@@ -101,15 +101,7 @@ th{color:var(--muted);font-weight:600;font-size:12px}
 th.r,td.r{text-align:right;font-family:var(--num);font-variant-numeric:tabular-nums}
 tbody tr{cursor:pointer} tbody tr:hover{background:var(--hover)}
 .link{background:transparent;border:0;padding:0;min-height:0;text-align:left;border-radius:3px;color:var(--ink)}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:12px}
-.card{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;text-align:left;border-radius:6px;padding:12px 14px;color:var(--ink);align-content:start}
-.card.visit{grid-template-columns:70px minmax(0,1fr);column-gap:12px}
-.stamp{width:64px;height:64px;border-radius:50%;border:1.5px solid currentColor;outline:1px solid currentColor;outline-offset:-5px;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-9deg);color:var(--k-visit);line-height:1.1;box-shadow:0 0 14px color-mix(in srgb,var(--k-visit) 30%,transparent)}
-.stamp b{font:400 17px var(--num)} .stamp small{font-size:10px}
-.card strong{font-size:16px;overflow-wrap:anywhere}
 .meta{font-size:12.5px;color:var(--muted)}
-.stars{color:var(--warn);letter-spacing:1px}
-.memo{white-space:pre-line;overflow-wrap:anywhere;color:var(--ink2);font-size:14px}
 .photos{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 .photos img,.photos i{width:58px;height:58px;object-fit:cover;border-radius:6px;display:block;border:1px solid var(--line)}
 .empty{color:var(--muted);font-size:13.5px;padding:6px 0}
@@ -217,6 +209,47 @@ button:disabled{opacity:.55;cursor:default}
 .table .cell:hover{background:var(--hover)}
 @media (max-width:480px){.table table th,.table table td{padding-left:3px;padding-right:3px;font-size:11.5px;letter-spacing:-.02em}.table .cell{padding:2px 3px;font-size:11.5px}}
 @media (min-width:900px){.home{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.home .wide{grid-column:1/-1}}
+/* 일기 입력창 */
+dialog textarea{resize:vertical}
+.draftnote{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0;font-size:13.5px;border:1px solid var(--warn);border-radius:6px;padding:6px 10px;color:var(--warn)}
+.place{display:flex;flex-direction:column;gap:10px;border:1px solid var(--line);border-radius:6px;padding:10px}
+.starline{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.filters select,.pager select{background:#070a1a;border:1px solid var(--line2);border-radius:99px;padding:4px 10px;min-height:32px;font-size:13px;color:var(--ink)}
+.filters button{min-height:32px;padding:2px 12px;font-size:13px}
+.pager{display:flex;gap:8px;justify-content:center;align-items:center}
+.pager select{font-size:15px;min-height:38px}
+.pager button{min-width:44px;font-size:18px}
+/* 일기장: A5 하루 한 쪽. 담을 것이 많은 날은 쪽이 길어짐 */
+.dpage{flex:none;align-self:center;width:100%;max-width:600px;aspect-ratio:148/210;background:#fff;color:#1f2933;border-radius:4px;position:relative;padding:26px 22px 16px 34px;display:flex;flex-direction:column;gap:12px;box-shadow:0 8px 28px rgba(0,0,0,.45)}
+.dpage::before{content:"";position:absolute;left:0;top:0;bottom:0;width:12px;border-radius:4px 0 0 4px;background:linear-gradient(#1d6f78,#79b8ae)}
+.dhead{display:flex;gap:16px;align-items:flex-end}
+.dnum{font:700 clamp(56px,15vw,84px)/.86 "Playfair Display",Georgia,serif;color:#1d6f78}
+.dwhen{font-size:12px;letter-spacing:.28em;color:#6b7a84;line-height:1.9}
+.dcat{margin-left:auto;align-self:flex-start;background:#1d6f78;color:#fff;border-radius:99px;padding:3px 14px;font-size:13px;white-space:nowrap}
+.dmarks{display:flex;gap:6px;flex-wrap:wrap;font-size:12.5px;color:#175c64}
+.dmarks span{background:#eef6f5;border-radius:99px;padding:2px 10px}
+.dmarks .love{background:#fdeef3;color:#a8355f}
+.dentry{display:flex;flex-direction:column;gap:10px}
+.dentry+.dentry{border-top:1px solid #dde5e9;padding-top:14px}
+.dtitle{display:flex;gap:10px;align-items:flex-start}
+.dpage h3{margin:0;min-width:0;font:700 clamp(21px,5.4vw,27px)/1.35 "Gowun Batang","Nanum Myeongjo",Batang,serif;color:#1f2933;overflow-wrap:anywhere}
+.dchips{display:flex;gap:7px;flex-wrap:wrap;font-size:13.5px}
+.dchip{display:inline-flex;gap:7px;align-items:center;flex-wrap:wrap;border:1px solid #cfd9de;border-radius:99px;padding:3px 12px;color:#42525c;overflow-wrap:anywhere}
+.dchip small{color:#6b7a84;font-size:12px}
+.dchip b{font-weight:400;color:#1d6f78;letter-spacing:1px}
+.dpics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start}
+.dpage .dpic{display:block;width:100%;padding:0;min-height:0;border:0;border-radius:2px;background:#f2f4f5}
+.dpic img{display:block;width:100%;height:auto;min-height:48px;object-fit:contain}
+.dpics.n1 .dpic,.dpics.n3 .dpic:first-child,.dpics.stack .dpic{grid-column:1/-1}
+.dpics.n1 img,.dpics.n3 .dpic:first-child img{max-height:min(520px,70vh)}
+.dtext{border-top:2px solid #1f2933;padding-top:12px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.95;font-size:15px;color:#2f3c45}
+.dacts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.dpage button{background:#fff;border-color:#cfd9de;color:#34414b;font-size:13px;min-height:32px;padding:1px 12px}
+.dpage button:hover{border-color:#1d6f78;color:#175c64}
+.dpage button[aria-pressed="true"]{background:#1d6f78;border-color:#1d6f78;color:#fff}
+.dpage .dpic:hover{border:0}
+.dfoot{margin-top:auto;display:flex;justify-content:space-between;font-size:11px;letter-spacing:.25em;color:#8696a0;border-top:1px solid #e1e8eb;padding-top:7px}
 /* 가족 · 기념일 */
 .row.fam{grid-template-columns:64px minmax(0,1fr)}
 .row.fam time{align-self:start;white-space:nowrap}
@@ -257,7 +290,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
     <span class="spacer"></span>
     <div class="clock"><span id="time"></span><small id="date"></small></div>
   </header>
-  <input class="search" type="search" id="q" placeholder="기록 찾기 (내용·메모·장소·금액·연도)" aria-label="전체 검색">
+  <input class="search" type="search" id="q" placeholder="기록·일기 찾기 (내용·장소·사람·금액·연도)" aria-label="전체 검색">
   <div class="state" id="state" role="status" hidden></div>
   <div class="shell">
     <nav id="nav" aria-label="화면 선택"></nav>
@@ -298,7 +331,6 @@ body{padding-bottom:env(safe-area-inset-bottom)}
     <div class="fields">
       <label>분류<select id="f-cat"></select></label>
       <label>날짜<input type="date" id="f-date" required></label>
-      <label data-g="visit">방문 종류<select id="f-type"></select></label>
     </div>
     <label><span id="l-title">내용</span><input id="f-title" maxlength="100" required></label>
     <div class="fields">
@@ -307,16 +339,38 @@ body{padding-bottom:env(safe-area-inset-bottom)}
       <label data-g="stock">낸 양도세 (비우면 자동 추정)<input id="f-tax" inputmode="numeric" placeholder="예: 110만"></label>
       <label data-g="car">주행거리 km (선택)<input id="f-km" inputmode="numeric"></label>
       <label data-g="car">정비소 (선택)<input id="f-shop" maxlength="40"></label>
-      <label data-g="visit">지역<input id="f-area" maxlength="40" placeholder="예: 강릉"></label>
-      <label data-g="memo visit">함께한 사람<input id="f-who" maxlength="40"></label>
+      <label data-g="memo">함께한 사람<input id="f-who" maxlength="40"></label>
     </div>
-    <div class="rate" data-g="visit" id="f-rate" role="group" aria-label="별점"></div>
     <label>메모<textarea id="f-memo" rows="3" maxlength="1000"></textarea></label>
     <label>사진·서류 사진<input type="file" id="f-photo" accept="image/*" multiple></label>
     <div class="photos" id="f-thumbs"></div>
-    <label class="check" data-g="visit"><input type="checkbox" id="f-again">다시 가고 싶어요</label>
     <p class="err" id="r-err" role="alert" hidden></p>
     <div class="acts"><button type="button" class="danger left" id="r-del">삭제</button><button type="button" data-close>닫기</button><button class="primary" id="r-save">저장</button></div>
+  </form>
+</dialog>
+
+<dialog id="ddlg">
+  <form id="dform">
+    <h2 id="dhead"></h2>
+    <p class="draftnote" id="d-note" role="status" hidden><span id="d-note-text"></span><button type="button" id="d-fresh">처음부터</button></p>
+    <div class="fields">
+      <label>날짜<input type="date" id="d-date" required></label>
+      <label>분류<select id="d-cat"></select></label>
+    </div>
+    <label>제목<input id="d-title" maxlength="100" required></label>
+    <label>글<textarea id="d-memo" rows="10" maxlength="10000"></textarea></label>
+    <label>사진 (첫 번째 사진이 크게 나와요)<input type="file" id="d-photo" accept="image/*" multiple></label>
+    <div class="photos" id="d-thumbs"></div>
+    <label>함께한 사람 (선택)<input id="d-who" maxlength="40"></label>
+    <label>장소 (선택)<input id="d-area" maxlength="40" placeholder="예: 강릉 해변"></label>
+    <div class="place" id="d-place">
+      <label>장소 종류<select id="d-type"></select></label>
+      <div class="starline"><span>장소 별점</span><div class="rate" id="d-rate" role="group" aria-label="장소 별점"></div></div>
+      <label class="check"><input type="checkbox" id="d-again">다시 가고 싶어요</label>
+    </div>
+    <label class="check"><input type="checkbox" id="d-book">책자에 담기</label>
+    <p class="err" id="d-err" role="alert" hidden></p>
+    <div class="acts"><button type="button" class="danger left" id="d-del">삭제</button><button type="button" id="d-close">닫기</button><button class="primary" id="d-save">저장</button></div>
   </form>
 </dialog>
 
@@ -394,7 +448,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
     <label><span id="l-new-label">새 비밀번호 (4자 이상)</span><input type="password" id="l-new" autocomplete="new-password"></label>
     <label>새 비밀번호 확인<input type="password" id="l-again" autocomplete="new-password"></label>
     <fieldset class="picks"><legend>잠글 분류</legend><div id="l-cats"></div></fieldset>
-    <p class="note">잠근 분류의 금액·메모·사진은 비밀번호를 넣어야 보여요. 데이터 시트를 직접 열면 보이니 시트는 공유하지 마세요.</p>
+    <p class="note">잠근 분류의 금액·메모·일기 글·사진은 비밀번호를 넣어야 보여요. 제목과 장소는 보여요. 데이터 시트를 직접 열면 보이니 시트는 공유하지 마세요.</p>
     <p class="err" id="l-err" role="alert" hidden></p>
     <div class="acts"><button type="button" class="danger left" id="l-off">잠금 끄기</button><button type="button" data-close>닫기</button><button class="primary" id="l-save">저장</button></div>
   </form>

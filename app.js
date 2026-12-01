@@ -18,7 +18,7 @@ function parseWon(text){
   return m[2] ? Math.round(Number(m[1]) * 10000) + Number(m[3] || 0) : Math.round(Number(m[1]));
 }
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-// 분류와 방문 종류는 설정 탭에서 바꿈. 입력 칸 종류(group)가 색과 입력 칸을 정함
+// 분류와 장소 종류는 설정 탭에서 바꿈. 입력 칸 종류(group)가 색과 입력 칸을 정함
 let cats = [], types = [], planCat = '';
 let homeSet = {rev:0, people:[], taxes:[], chartCat:'', stockCat:''};
 // 금액 잠금. 풀면 받는 표(token)는 화면을 닫거나 새로 열면 없어짐
@@ -26,11 +26,14 @@ let lockState = {on:false, cats:[], open:true}, token = '';
 const isShut = cat => lockState.on && !lockState.open && lockState.cats.includes(cat);
 // '-120만' 처럼 손실도 읽음
 function parseSigned(text){ const t = String(text).trim(), minus = /^[-−]/.test(t), n = parseWon(minus ? t.slice(1) : t); return minus && n ? -n : n; }
-const GROUPS = {stock:'주식 (마이자산·수익금·양도세)', money:'돈 (금액)', car:'자동차 (비용·주행거리·정비소)', memo:'일반 (메모·함께한 사람)', visit:'방문 (종류·지역·별점)'};
+const GROUPS = {stock:'주식 (마이자산·수익금·양도세)', money:'돈 (금액)', car:'자동차 (비용·주행거리·정비소)', memo:'일반 (메모·함께한 사람)', diary:'일기 (제목·글·사진·장소)'};
 const groupOf = name => cats.find(c => c.name === name)?.group || 'memo';
 const group = r => groupOf(r.cat);
 const catNames = () => cats.map(c => c.name);
-const visitCat = () => cats.find(c => c.group === 'visit')?.name;
+// 일기 분류와 기록 분류는 서로 섞지 않음
+const isDiary = r => group(r) === 'diary';
+const diaryCats = () => cats.filter(c => c.group === 'diary').map(c => c.name);
+const recordCats = () => cats.filter(c => c.group !== 'diary').map(c => c.name);
 const defaultType = () => types.includes('기타') ? '기타' : types[0] || '';
 // 고를 목록. 목록에서 지운 값이 기록에 있으면 함께 보여 줌
 function options(select, names, value){
@@ -79,14 +82,19 @@ function apply(data){
   cats = data.cats; types = data.types; planCat = data.planCat; homeSet = data.home;
   lockState = data.lock; if (!lockState.open) token = '';
   links = {sheet: data.sheetUrl, folder: data.folderUrl}; ready = true; loadedAt = Date.now();
-  const names = catNames();
+  const names = recordCats();
   if (filter !== '전체' && !names.includes(filter)) filter = '전체';
   if (!names.includes(draft.cat)) { draft.cat = names[0]; draft.id = ''; }
-  if (!['전체', '다시 갈 곳', ...types].includes(visitType)) visitType = '전체';
+  if (!['전체', ...diaryCats()].includes(dv.cat)) dv.cat = '전체';
+  if (!['전체', ...types].includes(dv.type)) dv.type = '전체';
   if ($('rdlg').open) {
-    options($('f-cat'), names, names.includes($('f-cat').value) ? $('f-cat').value : names[0]);
-    options($('f-type'), types, $('f-type').value); showFields();
+    options($('f-cat'), names, names.includes($('f-cat').value) ? $('f-cat').value : names[0]); showFields();
   }
+  if ($('ddlg').open) {
+    options($('d-cat'), diaryCats(), diaryCats().includes($('d-cat').value) ? $('d-cat').value : diaryCats()[0]);
+    options($('d-type'), types, $('d-type').value);
+  }
+  if (lockState.on) hideDrafts();
 }
 let planTurn = 0;
 async function loadPlans(){
@@ -123,18 +131,23 @@ async function fetchPhotos(){
   for (const img of document.querySelectorAll('img[data-photo]')) paint(img);
   if (wanted.size) fetchPhotos();
 }
+// 일기장의 큰 사진은 받는 동안 작은 사진을 먼저 보여 줌
 function paint(img){
-  const data = photoData.get(img.dataset.photo);
-  if (data) img.src = data;
+  const data = photoData.get(img.dataset.photo), small = img.dataset.small && photoData.get(img.dataset.small), show = data || small;
+  if (show) { if (img.getAttribute('src') !== show) img.src = show; }
   else if (data === '') img.alt = '사진 없음';
 }
+// 화면 가까이에 온 일기 사진만 받음
+const watcher = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+  for (const e of entries) if (e.isIntersecting) { watcher.unobserve(e.target); need(e.target.dataset.small); need(e.target.dataset.photo); }
+}, {rootMargin:'600px'}) : null;
+const watch = img => { if (watcher) watcher.observe(img); else { need(img.dataset.small); need(img.dataset.photo); } };
 // photo: 저장된 사진은 '큰id:작은id' 글자, 새 사진은 {url, full, small, ref}
 function thumb(photo){
   const img = el('img'); img.alt = '첨부 사진';
   if (typeof photo !== 'string') { img.src = photo.url; return img; }
   img.dataset.photo = photo.split(':')[1]; paint(img); need(img.dataset.photo); return img;
 }
-function photoRow(list){ if (!list.length) return null; const p = el('span','photos'); p.append(...list.slice(0,4).map(thumb)); return p; }
 // 올리기 전에 휴대폰 사진을 줄임 (큰 것 1600px, 작은 것 240px)
 function shrink(file){
   return new Promise((done, fail) => {
@@ -293,7 +306,7 @@ function panel(title, right, ...body){
 // 아카이브 한 줄
 function line(r, plain){
   const b = btn('arch', undefined, () => openRecord(r)), text = el('span','text');
-  const extra = [r.type, r.area, r.shop, r.km ? `${r.km.toLocaleString('ko-KR')} km` : '', r.memo].filter(Boolean).join(' · ');
+  const extra = [isDiary(r) ? '' : r.type, r.area, isDiary(r) ? r.who : r.shop, r.km ? `${r.km.toLocaleString('ko-KR')} km` : '', r.memo].filter(Boolean).join(' · ');
   add(text, el('span','', r.title), !plain && extra && el('small','', extra));
   add(b, el('time','', md(r.date)), el('span', `tag k-${group(r)}`, r.cat), text,
     el('span','amt', [r.hidden && !plain ? '🔒' : '', r.amount && !plain ? won(r.amount) : '', !r.amount && r.asset && !plain ? `자산 ${won(r.asset)}` : '', r.photos.length ? `▣ ${r.photos.length}` : ''].filter(Boolean).join('  ')));
@@ -302,7 +315,7 @@ function line(r, plain){
 // 연도별로 접어 보는 목록. 올해와 작년은 펼침
 const opened = {};
 function archive(list){
-  if (!list.length) return [el('div','empty glass pad', records.length ? '찾는 기록이 없어요. 위 칸에 한 줄 적어 보세요.' : '아직 기록이 없어요. 위 칸에 첫 줄을 적어 보세요.')];
+  if (!list.length) return [el('div','empty glass pad', records.some(r => !isDiary(r)) ? '찾는 기록이 없어요. 위 칸에 한 줄 적어 보세요.' : '아직 기록이 없어요. 위 칸에 첫 줄을 적어 보세요.')];
   const years = new Map();
   for (const r of byDate(list)) { const y = r.date.slice(0,4); if (!years.has(y)) years.set(y, []); years.get(y).push(r); }
   return [...years].map(([y, items]) => {
@@ -334,7 +347,7 @@ function alertCard(){
 const draft = {id:'', cat:'', date:'', title:'', amount:'', error:'', busy:false};
 function quickForm(){
   const f = el('form','quick'), cat = el('select'), date = el('input'), title = el('input'), amount = el('input'), go_ = el('button','primary', draft.busy ? '저장 중…' : '추가'), err = el('p','err', draft.error);
-  options(cat, catNames(), draft.cat); cat.id = 'k-cat'; cat.setAttribute('aria-label','분류');
+  options(cat, recordCats(), draft.cat); cat.id = 'k-cat'; cat.setAttribute('aria-label','분류');
   date.type = 'date'; date.value = draft.date || TODAY; date.id = 'k-date'; date.required = true; date.setAttribute('aria-label','날짜');
   title.id = 'k-title'; title.maxLength = 100; title.value = draft.title; title.placeholder = '한 줄로 적기 (예: 성과금 입금)'; title.setAttribute('aria-label','내용');
   amount.id = 'k-amount'; amount.value = draft.amount; amount.placeholder = '금액 (선택)'; amount.setAttribute('aria-label','금액');
@@ -351,7 +364,7 @@ function quickForm(){
     if (Number.isNaN(n)) { draft.error = '금액은 35,000 이나 35만 처럼 적어 주세요.'; render(); return $('k-amount').focus(); }
     draft.id = draft.id || uid(); draft.busy = true; draft.error = ''; render();
     try {
-      const saved = await write('saveRecord', {id: draft.id, cat: kind, date: day, title: text, amount: n, photos: [], ...(groupOf(kind) === 'visit' ? {type: defaultType()} : {})}, 0, token);
+      const saved = await write('saveRecord', {id: draft.id, cat: kind, date: day, title: text, amount: n, photos: []}, 0, token);
       records = put(records, saved); opened[day.slice(0,4)] = true; Object.assign(draft, {id:'', title:'', amount:'', busy:false}); render(); toast('저장했어요.'); $('k-title')?.focus();
     } catch (e) { draft.busy = false; draft.error = `저장하지 못했어요. ${e.message}`; render(); }
   };
@@ -588,7 +601,11 @@ function shut(){
   lockState = {...lockState, open:false};
   records = records.map(r => lockState.cats.includes(r.cat) ? {...r, amount:0, tax:0, asset:0, memo:'', photos:[], hidden:true} : r);
   if ($('rdlg').open && editing && lockState.cats.includes(editing.cat) && !$('rdlg').dataset.busy) $('rdlg').close();
-  render();
+  if ($('ddlg').open && lockState.cats.includes($('d-cat').value) && !$('ddlg').dataset.busy) {
+    saveDraft(); $('ddlg').close(); photos = [];
+    setTimeout(() => toast('잠겨서 일기 창을 닫았어요. 쓰던 글은 화면을 닫기 전까지 남아 있어요.'), 50);
+  }
+  hideDrafts(); render();
 }
 function lockNow(){ const old = token; shut(); if (old) call('relock', old).catch(() => {}); toast('잠갔어요.'); }
 async function reload(){ changes++; for (let i = 0; i < 100 && loading; i++) await new Promise(r => setTimeout(r, 100)); await load(); }
@@ -608,7 +625,7 @@ function openLockSettings(){
   $('l-now-box').hidden = $('l-off').hidden = !on;
   $('l-new-label').textContent = on ? '새 비밀번호 (바꿀 때만)' : '새 비밀번호 (4자 이상)';
   const chosen = on ? lockState.cats : [homeSet.chartCat, homeSet.stockCat];
-  $('l-cats').replaceChildren(...cats.map(c => { const l = el('label','check'), box = el('input'); box.type = 'checkbox'; box.value = c.name; box.checked = chosen.includes(c.name); add(l, box, c.name); return l; }));
+  $('l-cats').replaceChildren(...cats.map(c => { const l = el('label','check'), box = el('input'); box.type = 'checkbox'; box.value = c.name; box.checked = chosen.includes(c.name); add(l, box, c.group === 'diary' ? `일기: ${c.name}` : c.name); return l; }));
   $('l-err').hidden = true;
   const send = async change => {
     const got = await call('setLock', change);
@@ -648,7 +665,7 @@ function simpleRows(entries){
 }
 function drawHomeSettings(){
   const label = el('label','', '홈 차트에 보여 줄 분류'), select = el('select');
-  select.id = 'h-chart'; options(select, catNames(), homeSet.chartCat); if (!catNames().includes(homeSet.chartCat)) select.value = homeSet.chartCat || catNames()[0];
+  select.id = 'h-chart'; options(select, recordCats(), homeSet.chartCat); if (!recordCats().includes(homeSet.chartCat)) select.value = homeSet.chartCat || recordCats()[0];
   select.onchange = async () => { select.disabled = true; try { await saveHome({chartCat: select.value}); toast('저장했어요.'); } catch (e) { toast(e.message); render(); } };
   label.append(select);
   const second = el('label','', '차트의 주식 분류'), stock = el('select');
@@ -707,7 +724,157 @@ function openTax(n){
 }
 
 // ---- 화면
-let tab = 'home', words = '', filter = '전체', visitType = '전체', month = new Date(Y, today.getMonth(), 1, 12), picked = TODAY;
+let tab = 'home', words = '', filter = '전체', month = new Date(Y, today.getMonth(), 1, 12), picked = TODAY;
+// 일기 탭: 보기 방식, 보는 달, 거르기, 달력에서 고른 날
+const dv = {view:'book', month:'', cat:'전체', type:'전체', stars:0, again:false, book:false, day:''};
+const MONTHS_EN = ['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
+const DAYS_EN = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
+const diaries = () => records.filter(isDiary);
+const filtering = () => dv.cat !== '전체' || dv.type !== '전체' || !!dv.stars || dv.again || dv.book;
+const matched = () => diaries().filter(r => (dv.cat === '전체' || r.cat === dv.cat) && (dv.type === '전체' || (r.area && r.type === dv.type))
+  && (!dv.stars || r.stars >= dv.stars) && (!dv.again || r.again) && (!dv.book || r.book));
+// 날짜별로 묶음. 같은 날은 먼저 적은 것부터
+function byDay(list){
+  const days = new Map();
+  for (const r of [...list].sort((a,b) => b.date.localeCompare(a.date) || (a.updated || 0) - (b.updated || 0))) { if (!days.has(r.date)) days.set(r.date, []); days.get(r.date).push(r); }
+  return days;
+}
+// 그날의 기념일. 시작한 해가 있으면 몇 주년·만 몇 세인지
+function marksOn(date){
+  const d = toDate(date);
+  return allDays().filter(a => (!a.year || d.getFullYear() >= a.year) && onDate(a, d)).map(a => {
+    const y = d.getFullYear() - (a.lunar && a.month >= 11 && d.getMonth() <= 1 ? 1 : 0), n = a.year ? y - a.year : 0;
+    return `♥ ${a.name}${n > 0 ? ` ${isBirthday(a) ? `만 ${n}세` : `${n}주년`}` : ''}`;
+  });
+}
+const childDays = date => homeSet.people.filter(p => p.kind === 'child').map(p => {
+  const born = solarOf(p.year, p.month, p.day, p.lunar), d = toDate(date);
+  return born && born <= d ? `${p.name} 태어난 지 ${(between(born, d) + 1).toLocaleString('ko-KR')}일째` : '';
+}).filter(Boolean);
+// 가로 사진 두 장은 위아래로, 세로 사진이 있으면 나란히
+function arrange(box){
+  const imgs = [...box.querySelectorAll('img')];
+  if (imgs.length === 2 && imgs.every(i => i.naturalWidth)) box.classList.toggle('stack', imgs.every(i => i.naturalWidth >= i.naturalHeight));
+}
+function diaryPhotos(list){
+  const box = el('div', `dpics n${Math.min(list.length, 3)}`);
+  list.forEach((photo, n) => {
+    const b = btn('dpic', undefined, () => viewPhoto(list, n, false)), img = el('img'), [full, small] = photo.split(':');
+    b.setAttribute('aria-label', `사진 ${n+1} 크게 보기`); img.alt = `사진 ${n+1}`; img.dataset.photo = full; img.dataset.small = small;
+    img.onload = () => arrange(box); b.append(img); box.append(b); paint(img); watch(img);
+  });
+  return box;
+}
+const marking = new Set();
+async function toggleBook(r){
+  if (marking.has(r.id)) return;
+  marking.add(r.id); render();
+  try {
+    const {hidden, ...item} = r, saved = await write('saveRecord', {...item, book: !r.book}, r.updated, token);
+    records = put(records, saved); toast(saved.book ? '책자에 담았어요.' : '책자에서 뺐어요.');
+  } catch (e) { toast(e.message); }
+  marking.delete(r.id); render();
+}
+function entry(r, many){
+  const box = el('section','dentry'), chips_ = el('div','dchips');
+  box.dataset.id = r.id;
+  box.append(add(el('div','dtitle'), el('h3','', r.title), many && el('span','dcat', r.cat)));
+  if (r.area) chips_.append(add(el('span','dchip'), el('span','', `📍 ${r.area}`), r.type && el('small','', r.type), r.stars ? el('b','', '★'.repeat(r.stars) + '☆'.repeat(5 - r.stars)) : null));
+  if (r.who) chips_.append(el('span','dchip', `함께 ${r.who}`));
+  if (r.area && r.again) chips_.append(el('span','dchip', '다시 갈 곳'));
+  if (chips_.children.length) box.append(chips_);
+  if (r.hidden) { add(box, el('div','', '🔒 잠긴 일기예요.'), add(el('div','dacts'), btn('', '잠금 풀기', () => openUnlock()))); return box; }
+  if (r.photos.length) box.append(diaryPhotos(r.photos));
+  if (r.memo) box.append(el('div','dtext', r.memo));
+  const mark = btn('', r.book ? '📖 책자에 담음' : '📖 책자에 담기', () => toggleBook(r));
+  mark.setAttribute('aria-pressed', !!r.book); mark.disabled = marking.has(r.id);
+  box.append(add(el('div','dacts'), mark, btn('', '고치기', () => openDiary(r))));
+  return box;
+}
+// 하루 한 쪽
+function dayPage(date, items, number){
+  const d = toDate(date), page = el('article','dpage'), when = el('div','dwhen');
+  page.dataset.date = date;
+  when.append(`${MONTHS_EN[d.getMonth()]} ${d.getFullYear()}`, el('br'), DAYS_EN[d.getDay()]);
+  page.append(add(el('div','dhead'), el('div','dnum', String(d.getDate())), when, items.length === 1 && el('span','dcat', items[0].cat)));
+  const marks = el('div','dmarks');
+  marks.append(...marksOn(date).map(t => el('span','love', t)), ...childDays(date).map(t => el('span','', t)));
+  if (marks.children.length) page.append(marks);
+  page.append(...items.map(r => entry(r, items.length > 1)));
+  page.append(add(el('div','dfoot'), el('span','', `${d.getFullYear()} DIARY`), el('span','', String(number))));
+  return page;
+}
+const monthTitle = m => `${m.slice(0,4)}년 ${Number(m.slice(5))}월`;
+const monthMove = (m, n) => iso(new Date(Number(m.slice(0,4)), Number(m.slice(5)) - 1 + n, 1, 12)).slice(0, 7);
+function diaryBar(){
+  const pickType = el('select'), pickStars = el('select'), row = el('div','filters');
+  pickType.id = 'dv-type'; pickType.setAttribute('aria-label','장소 종류');
+  pickType.replaceChildren(new Option('장소 종류 전체', '전체'), ...types.map(t => new Option(t, t))); pickType.value = dv.type;
+  pickType.onchange = () => { dv.type = pickType.value; render(); };
+  pickStars.id = 'dv-stars'; pickStars.setAttribute('aria-label','장소 별점');
+  pickStars.replaceChildren(...[[0,'별점 전체'], [3,'별 3개 이상'], [4,'별 4개 이상'], [5,'별 5개']].map(([v, t]) => new Option(t, v))); pickStars.value = dv.stars;
+  pickStars.onchange = () => { dv.stars = Number(pickStars.value); render(); };
+  const flag = (key, name) => { const b = btn('', name, () => { dv[key] = !dv[key]; render(); }); b.setAttribute('aria-pressed', dv[key]); return b; };
+  add(row, pickType, pickStars, flag('again', '다시 갈 곳'), flag('book', '책자에 담은 것'));
+  const view = chips(['일기장', '달력'], dv.view === 'cal' ? '달력' : '일기장', v => { dv.view = v === '달력' ? 'cal' : 'book'; render(); });
+  view.id = 'dv-view';
+  const cat = chips(['전체', ...diaryCats()], dv.cat, v => { dv.cat = v; render(); });
+  cat.id = 'dv-cat';
+  return panel('일기', [btn('', '+ 일기', () => openDiary(null, diaryDate()))], view, cat, row);
+}
+// 지난해 같은 날의 일기
+function yearAgo(){
+  const list = byDate(diaries().filter(r => r.date.slice(5) === TODAY.slice(5) && Number(r.date.slice(0,4)) < Y));
+  if (!list.length) return null;
+  const years = [...new Set(list.map(r => Number(r.date.slice(0,4))))];
+  return panel(`${Y - years[0]}년 전 오늘`, [], ...list.map(r => {
+    const b = line(r, true); b.onclick = () => { Object.assign(dv, {view:'book', month: r.date.slice(0,7), cat:'전체', type:'전체', stars:0, again:false, book:false}); render();
+      document.querySelector(`.dpage[data-date="${r.date}"]`)?.scrollIntoView({block:'start'}); };
+    return b;
+  }));
+}
+function bookView(){
+  const list = matched(), days = byDay(list), months = [...new Set([...days.keys()].map(k => k.slice(0,7)))];
+  if (!months.length) return [el('div','empty glass pad', diaries().length ? '고른 조건에 맞는 일기가 없어요.' : '아직 일기가 없어요. [+ 일기]로 첫 날을 적어 보세요.')];
+  if (!months.includes(dv.month)) dv.month = months.find(m => m <= TODAY.slice(0,7)) || months[months.length - 1];
+  const at = months.indexOf(dv.month), inMonth = [...days.keys()].filter(k => k.startsWith(dv.month));
+  const pager = foot => {
+    const select = el('select'), older = btn('', '‹', () => { dv.month = months[at + 1]; render(); }), newer = btn('', '›', () => { dv.month = months[at - 1]; render(); });
+    select.id = foot ? 'dv-month-end' : 'dv-month'; select.setAttribute('aria-label','연도와 달');
+    select.replaceChildren(...months.map(m => new Option(`${monthTitle(m)} (${[...days.keys()].filter(k => k.startsWith(m)).length}일)`, m))); select.value = dv.month;
+    select.onchange = () => { dv.month = select.value; render(); };
+    older.disabled = at === months.length - 1; newer.disabled = at === 0; older.setAttribute('aria-label','이전 달'); newer.setAttribute('aria-label','다음 달');
+    older.id = foot ? 'dv-older-end' : 'dv-older'; newer.id = foot ? 'dv-newer-end' : 'dv-newer';
+    return add(el('div','pager'), older, select, newer);
+  };
+  // 쪽 번호는 그 해의 첫 일기부터
+  const year = [...byDay(diaries()).keys()].filter(k => k.startsWith(dv.month.slice(0,4))).reverse();
+  return [pager(false), ...inMonth.map(date => dayPage(date, days.get(date), year.indexOf(date) + 1)), ...(inMonth.length > 1 ? [pager(true)] : [])];
+}
+function calendarView(){
+  const shownMonth = dv.month || TODAY.slice(0,7), first = toDate(`${shownMonth}-01`), days = byDay(matched()), grid = el('div','grid');
+  dv.month = shownMonth;
+  if (!dv.day.startsWith(shownMonth)) dv.day = [...days.keys()].find(k => k.startsWith(shownMonth)) || (TODAY.startsWith(shownMonth) ? TODAY : `${shownMonth}-01`);
+  grid.append(...WEEK.map(w => el('div','w', w)));
+  const start = new Date(first.getFullYear(), first.getMonth(), 1 - first.getDay(), 12);
+  const cells = Math.ceil((first.getDay() + new Date(first.getFullYear(), first.getMonth()+1, 0).getDate()) / 7) * 7;
+  for (let i = 0; i < cells; i++) {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 12), key = iso(d), found = days.get(key) || [], love = marksOn(key), marks = el('span','marks');
+    const b = btn('day', undefined, () => { dv.day = key; render(); });
+    b.id = `dd-${key}`; if (d.getMonth() !== first.getMonth()) b.classList.add('out'); if (key === TODAY) b.classList.add('today'); if (love.length) b.classList.add('anni');
+    b.setAttribute('aria-pressed', key === dv.day); b.setAttribute('aria-label', [`${nice(key)}, 일기 ${found.length}건`, ...love].join(', '));
+    if (love.length) marks.append(el('span','heart','♥'));
+    for (let n = 0; n < Math.min(found.length, 3); n++) marks.append(el('i','k-diary'));
+    add(b, el('span','', String(d.getDate())), marks); grid.append(b);
+  }
+  const move = n => { dv.month = monthMove(shownMonth, n); dv.day = ''; render(); };
+  const prev = btn('', '‹', () => move(-1)), next = btn('', '›', () => move(1)); prev.id = 'dv-prev'; next.id = 'dv-next'; prev.setAttribute('aria-label','이전 달'); next.setAttribute('aria-label','다음 달');
+  const chosen = days.get(dv.day), year = [...byDay(diaries()).keys()].filter(k => k.startsWith(dv.day.slice(0,4))).reverse();
+  return [panel(monthTitle(shownMonth), [prev, next], grid, el('p','note','● 일기 · ♥ 기념일')),
+    ...(chosen ? [dayPage(dv.day, chosen, year.indexOf(dv.day) + 1)]
+      : [panel(nice(dv.day), [], el('div','empty','이 날은 일기가 없어요.'), ...marksOn(dv.day).map(t => el('div','', t)), btn('', '+ 이 날 일기', () => openDiary(null, dv.day)))])];
+}
+const diaryDate = () => dv.view === 'cal' && dv.day ? dv.day : '';
 const VIEWS = {
   home(){
     const box = el('div','home');
@@ -715,19 +882,11 @@ const VIEWS = {
     return [alertCard(), box];
   },
   list(){
-    const list = records.filter(r => filter === '전체' || r.cat === filter);
-    return [panel('한 줄 기록', [], quickForm()), chips(['전체', ...catNames()], filter, v => { filter = v; if (v !== '전체') { draft.cat = v; draft.id = ''; } render(); }), ...archive(list)];
+    const list = records.filter(r => !isDiary(r) && (filter === '전체' || r.cat === filter));
+    return [panel('한 줄 기록', [], quickForm()), chips(['전체', ...recordCats()], filter, v => { filter = v; if (v !== '전체') { draft.cat = v; draft.id = ''; } render(); }), ...archive(list)];
   },
-  visit(){
-    const list = byDate(records.filter(r => group(r) === 'visit' && (visitType === '전체' || (visitType === '다시 갈 곳' ? r.again : r.type === visitType)))), cards = el('div','cards');
-    for (const r of list) {
-      const c = btn('card glass visit', undefined, () => openRecord(r)), stamp = el('span','stamp'), body = el('span'), meta = el('span','meta');
-      add(stamp, el('small','', r.date.slice(0,4)), el('b','', md(r.date)), el('small','', r.type || r.cat));
-      if (r.stars) add(meta, el('span','stars', '★'.repeat(r.stars)), ' ');
-      meta.append([r.area, r.who, r.again ? '다시 갈 곳' : ''].filter(Boolean).join(' · '));
-      body.style.display = 'grid'; add(body, el('strong','', r.title), meta, r.memo && el('span','memo', r.memo), photoRow(r.photos)); add(c, stamp, body); cards.append(c);
-    }
-    return [panel('다녀온 곳', visitCat() ? [btn('', '+ 방문', () => openRecord(null, visitCat()))] : [], chips(['전체', ...types, '다시 갈 곳'], visitType, v => { visitType = v; render(); })), list.length ? cards : el('div','empty glass pad','아직 기록이 없어요.')];
+  diary(){
+    return [diaryBar(), yearAgo(), ...(dv.view === 'cal' ? calendarView() : bookView())].filter(Boolean);
   },
   anni(){
     const grid = el('div','grid'); grid.append(...WEEK.map(w => el('div','w', w)));
@@ -757,12 +916,13 @@ const VIEWS = {
     return [alertCard(), two];
   },
 };
-const NAV = [['home','⌂','홈'], ['list','▤','기록'], ['visit','◎','방문'], ['anni','♥','기념일'], ['set','⚙','설정']];
+const NAV = [['home','⌂','홈'], ['list','▤','기록'], ['diary','✎','일기'], ['anni','♥','기념일'], ['set','⚙','설정']];
 function go(name){ tab = name; words = ''; $('q').value = ''; if (name === 'set') enterSettings(); render(); scrollTo({top:0}); }
 function render(){
   drawState();
   const setting = ready && tab === 'set' && !words;
   $('add').hidden = !ready || setting; $('setbox').hidden = !setting; $('view').hidden = setting;
+  $('add').textContent = tab === 'diary' && !words ? '+ 일기' : '+ 기록';
   $('nav').replaceChildren(...NAV.map(([key, icon, name]) => { const b = btn('', undefined, () => go(key)), i = el('i','', icon); i.setAttribute('aria-hidden','true'); add(b, i, name); if (key === tab && !words) b.setAttribute('aria-current','page'); return b; }));
   if (!ready) return $('view').replaceChildren();
   if (setting) { $('view').replaceChildren(); drawHomeSettings(); drawCats(); return drawSettings(); }
@@ -790,12 +950,14 @@ async function during(dialog, button, errorBox, work){
   catch (e) { errorBox.textContent = e.message; errorBox.hidden = false; }
   delete dialog.dataset.busy; locked.forEach(e => e.disabled = false); button.textContent = before;
 }
-let editing = null, newId = '', stars = 0, photos = [];
-function drawRate(){ $('f-rate').replaceChildren(...[1,2,3,4,5].map(n => { const b = btn('', n <= stars ? '★' : '☆', () => { stars = stars === n ? 0 : n; drawRate(); }); b.setAttribute('aria-label', `별점 ${n}점`); return b; })); }
-function drawThumbs(){ $('f-thumbs').replaceChildren(...photos.map((photo, n) => { const b = btn('pic', undefined, () => viewPhoto(n)); b.setAttribute('aria-label', `사진 ${n+1} 크게 보기`); b.append(thumb(photo)); return b; })); }
-async function viewPhoto(n){
-  const photo = photos[n], img = $('p-img'), note = $('p-note');
-  armDelete($('p-remove'), () => { photos.splice(photos.indexOf(photo), 1); $('pdlg').close(); drawThumbs(); toast('저장을 누르면 사진이 빠져요.'); }, '이 사진 빼기');
+let editing = null, newId = '', photos = [], photoBox = 'f-thumbs';
+function drawThumbs(){
+  $(photoBox).replaceChildren(...photos.map((photo, n) => { const b = btn('pic', undefined, () => viewPhoto(photos, n, true)); b.setAttribute('aria-label', `사진 ${n+1} 크게 보기`); b.append(thumb(photo)); return b; }));
+}
+async function viewPhoto(list, n, removable){
+  const photo = list[n], img = $('p-img'), note = $('p-note');
+  armDelete($('p-remove'), () => { photos.splice(photos.indexOf(photo), 1); $('pdlg').close(); drawThumbs(); saveDraft(); toast('저장을 누르면 사진이 빠져요.'); }, '이 사진 빼기');
+  $('p-remove').hidden = !removable;
   img.removeAttribute('src'); note.textContent = ''; $('pdlg').dataset.photo = '';
   $('pdlg').showModal();
   if (typeof photo !== 'string') { img.src = photo.full || photo.url; return; }
@@ -809,37 +971,51 @@ async function viewPhoto(n){
 function showFields(){
   const g = groupOf($('f-cat').value);
   for (const e of $('rform').querySelectorAll('[data-g]')) e.hidden = !e.dataset.g.split(' ').includes(g);
-  $('l-title').textContent = g === 'visit' ? '장소 이름' : '내용';
+  $('l-title').textContent = '내용';
   $('l-amount').textContent = g === 'car' ? '비용 (선택)' : g === 'stock' ? '수익금 (손실은 앞에 -, 비우면 마이자산 증감)' : '금액 (선택)';
   $('f-amount').inputMode = g === 'stock' ? 'text' : 'numeric';
 }
 $('f-cat').onchange = showFields;
 function openRecord(r, cat, date){
+  if (r && isDiary(r)) return openDiary(r);
   if (r?.hidden) return openUnlock(() => { const found = records.find(x => x.id === r.id); if (found && !found.hidden) openRecord(found); });
-  editing = r || null; newId = r ? r.id : uid(); stars = r?.stars || 0; photos = [...(r?.photos || [])];
+  editing = r || null; newId = r ? r.id : uid(); photos = [...(r?.photos || [])]; photoBox = 'f-thumbs';
   $('rhead').textContent = r ? '기록 고치기' : '새 기록';
-  options($('f-cat'), catNames(), r?.cat || cat || (filter !== '전체' ? filter : draft.cat)); $('f-date').value = r?.date || date || TODAY; options($('f-type'), types, r?.type || defaultType());
-  for (const k of ['title','memo','shop','area','who']) $('f-' + k).value = r?.[k] || '';
+  options($('f-cat'), recordCats(), r?.cat || cat || (filter !== '전체' ? filter : draft.cat)); $('f-date').value = r?.date || date || TODAY;
+  for (const k of ['title','memo','shop','who']) $('f-' + k).value = r?.[k] || '';
   for (const k of ['amount','km','tax','asset']) $('f-' + k).value = r?.[k] ? r[k].toLocaleString('ko-KR') : '';
-  $('f-again').checked = !!r?.again; $('f-photo').value = ''; $('r-err').hidden = true;
+  $('f-photo').value = ''; $('r-err').hidden = true; $('r-save').disabled = false;
   $('r-del').hidden = !r;
   armDelete($('r-del'), () => during($('rdlg'), $('r-del'), $('r-err'), async () => {
     await write('deleteRecord', r.id, r.updated, token); records = records.filter(x => x.id !== r.id); $('rdlg').close(); render(); toast('삭제했어요. 시트의 휴지통 칸에 남아요.');
   }));
-  drawRate(); drawThumbs(); showFields(); $('rdlg').showModal();
+  drawThumbs(); showFields(); $('rdlg').showModal();
 }
+// 사진 고르기 (기록·일기 입력창이 함께 씀)
 let shrinking = 0;
-$('f-photo').onchange = async () => {
-  const picks = [...$('f-photo').files]; $('f-photo').value = '';
+async function pickPhotos(input, saveButton, errorBox){
+  const picks = [...input.files]; input.value = '';
   const target = photos;
-  shrinking++; $('r-save').disabled = true;
+  shrinking++; saveButton.disabled = true;
   for (const f of picks) {
-    if (target.length >= 20) { $('r-err').textContent = '사진은 한 기록에 20장까지예요.'; $('r-err').hidden = false; break; }
+    if (target.length >= 20) { errorBox.textContent = '사진은 한 번에 20장까지예요.'; errorBox.hidden = false; break; }
     try { target.push(await shrink(f)); if (target === photos) drawThumbs(); }
-    catch (e) { $('r-err').textContent = e.message; $('r-err').hidden = false; }
+    catch (e) { errorBox.textContent = e.message; errorBox.hidden = false; }
   }
-  if (!--shrinking) $('r-save').disabled = false;
-};
+  if (!--shrinking) saveButton.disabled = false;
+}
+$('f-photo').onchange = () => pickPhotos($('f-photo'), $('r-save'), $('r-err'));
+$('d-photo').onchange = () => pickPhotos($('d-photo'), $('d-save'), $('d-err'));
+// 새로 고른 사진을 드라이브에 올림. 올린 것은 바로 바꿔 두어, 저장이 실패해 다시 눌러도 또 올리지 않음
+async function uploadPhotos(list, button, done){
+  for (let n = 0; n < list.length; n++) {
+    const p = list[n]; if (typeof p === 'string') continue;
+    button.textContent = `사진 올리는 중 ${n+1}/${list.length}`;
+    const ref = await call('uploadPhoto', p.full.split(',')[1], p.small.split(',')[1]);
+    photoData.set(ref.split(':')[1], p.small); list[n] = ref; done?.();
+  }
+  button.textContent = '저장 중…';
+}
 const fail = (id, text) => { $('r-err').textContent = text; $('r-err').hidden = false; $(id).focus(); };
 $('rform').onsubmit = ev => {
   ev.preventDefault(); if (shrinking) return;
@@ -850,20 +1026,112 @@ $('rform').onsubmit = ev => {
   if (!item.title) return fail('f-title', '내용을 적어 주세요.');
   for (const k of g === 'money' ? ['amount'] : g === 'car' ? ['amount','km'] : g === 'stock' ? ['asset','amount','tax'] : []) { const n = (g === 'stock' && k === 'amount' ? parseSigned : parseWon)($('f-' + k).value); if (Number.isNaN(n)) return fail('f-' + k, '숫자는 35,000 이나 35만 처럼 적어 주세요.'); item[k] = n; }
   if (g === 'car') item.shop = $('f-shop').value.trim();
-  if (g === 'memo' || g === 'visit') item.who = $('f-who').value.trim();
-  if (g === 'visit') Object.assign(item, {type: $('f-type').value, area: $('f-area').value.trim(), stars, again: $('f-again').checked});
+  if (g === 'memo') item.who = $('f-who').value.trim();
   const base = editing?.updated || 0;
   during($('rdlg'), $('r-save'), $('r-err'), async () => {
-    for (let n = 0; n < photos.length; n++) {
-      const p = photos[n]; if (typeof p === 'string') continue;
-      $('r-save').textContent = `사진 올리는 중 ${n+1}/${photos.length}`;
-      // 올린 사진은 바로 바꿔 두어, 저장이 실패해 다시 눌러도 또 올리지 않음
-      const ref = await call('uploadPhoto', p.full.split(',')[1], p.small.split(',')[1]);
-      photoData.set(ref.split(':')[1], p.small); photos[n] = ref;
-    }
-    $('r-save').textContent = '저장 중…';
+    await uploadPhotos(photos, $('r-save'));
     const saved = await write('saveRecord', {...item, photos}, base, token);
     records = put(records, saved); opened[saved.date.slice(0,4)] = true; $('rdlg').close(); render(); toast('저장했어요.');
+  });
+};
+
+// ---- 일기 쓰기. 저장하기 전의 글은 이 기기에 임시로 남김 (새로 고른 사진은 빼고)
+const DRAFT = 'diary-draft:';
+const memoryDrafts = new Map();   // 잠그는 분류의 글은 기기에 남기지 않고 화면이 켜져 있는 동안만
+const lockedCat = cat => lockState.on && lockState.cats.includes(cat);
+function readDraft(key){
+  if (memoryDrafts.has(key)) return memoryDrafts.get(key);
+  try { return JSON.parse(localStorage.getItem(DRAFT + key)); } catch { return null; }
+}
+function keepDraft(key, value){
+  memoryDrafts.delete(key);
+  try { localStorage.removeItem(DRAFT + key); } catch {}
+  if (!value) return;
+  if (!lockedCat(value.cat)) try { return localStorage.setItem(DRAFT + key, JSON.stringify(value)); } catch {}
+  memoryDrafts.set(key, value);
+}
+const storedDrafts = () => { try { return Object.keys(localStorage).filter(k => k.startsWith(DRAFT)); } catch { return []; } };
+// 잠그는 분류가 된 임시 글은 기기에서 지우고 화면에만 둠
+function hideDrafts(){
+  for (const name of storedDrafts()) { const key = name.slice(DRAFT.length), v = readDraft(key); if (v && lockedCat(v.cat)) keepDraft(key, v); }
+}
+function clearDrafts(){ memoryDrafts.clear(); for (const name of storedDrafts()) try { localStorage.removeItem(name); } catch {} }
+// 설치형 앱에서 로그아웃하면 임시 글도 지움
+document.addEventListener('click', ev => { if (ev.target.id === 'logout') clearDrafts(); }, true);
+
+let dEdit = null, dOriginal = null, dKey = '', dId = '', dStars = 0, dHold = false, dFilling = false;
+const diaryFrom = (r, date) => ({base: r?.updated || 0, id: r?.id || uid(), date: r?.date || date || TODAY,
+  cat: r?.cat || (dv.cat !== '전체' ? dv.cat : diaryCats()[0]), title: r?.title || '', memo: r?.memo || '', who: r?.who || '', area: r?.area || '',
+  type: r?.type || defaultType(), again: !!r?.again, book: !!r?.book, stars: r?.stars || 0, photos: [...(r?.photos || [])]});
+const diaryValues = () => ({base: dEdit?.updated || 0, id: dId, date: $('d-date').value, cat: $('d-cat').value, title: $('d-title').value, memo: $('d-memo').value,
+  who: $('d-who').value, area: $('d-area').value, type: $('d-type').value, again: $('d-again').checked, book: $('d-book').checked, stars: dStars,
+  photos: photos.filter(p => typeof p === 'string')});
+const SAME_KEYS = ['date','cat','title','memo','who','area','type','again','book','stars','photos'];
+const sameDiary = (a, b) => SAME_KEYS.every(k => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+function saveDraft(){
+  if (!$('ddlg').open || photoBox !== 'd-thumbs' || dHold || dFilling) return;
+  const v = diaryValues();
+  const worth = dEdit ? !sameDiary(v, dOriginal) : !!(v.title.trim() || v.memo.trim() || v.who.trim() || v.area.trim() || v.photos.length);
+  keepDraft(dKey, worth ? v : null);
+}
+function drawRate(){ $('d-rate').replaceChildren(...[1,2,3,4,5].map(n => { const b = btn('', n <= dStars ? '★' : '☆', () => { dStars = dStars === n ? 0 : n; drawRate(); saveDraft(); }); b.setAttribute('aria-label', `별점 ${n}점`); return b; })); }
+const showPlace = () => { $('d-place').hidden = !$('d-area').value.trim(); };
+function fillDiary(v){
+  dFilling = true; dId = v.id; dStars = v.stars; photos = [...v.photos];
+  options($('d-cat'), diaryCats(), v.cat); options($('d-type'), types, v.type);
+  for (const k of ['date','title','memo','who','area']) $('d-' + k).value = v[k] || '';
+  $('d-again').checked = !!v.again; $('d-book').checked = !!v.book;
+  drawRate(); drawThumbs(); showPlace(); dFilling = false;
+}
+function openDiary(r, date){
+  if (r?.hidden) return openUnlock(() => { const found = records.find(x => x.id === r.id); if (found && !found.hidden) openDiary(found); });
+  if (!diaryCats().length) return toast('설정에서 일기 분류를 먼저 만들어 주세요.');
+  dEdit = r || null; dKey = r ? r.id : 'new'; dOriginal = diaryFrom(r, date); photoBox = 'd-thumbs';
+  const kept = readDraft(dKey);
+  let values = dOriginal, note = '';
+  dHold = false;
+  if (kept && (!r || kept.base === r.updated)) { values = {...dOriginal, ...kept}; note = '쓰던 내용을 불러왔어요. 새로 고른 사진은 다시 골라 주세요.'; $('d-fresh').textContent = '처음부터'; }
+  else if (kept) { dHold = true; note = '임시로 남긴 글이 있는데, 그 뒤에 다른 곳에서 바뀌었어요.'; $('d-fresh').textContent = '임시 글 불러오기'; }
+  $('dhead').textContent = r ? '일기 고치기' : '새 일기';
+  $('d-note-text').textContent = note; $('d-note').hidden = !note;
+  $('d-photo').value = ''; $('d-err').hidden = true; $('d-save').disabled = false; $('d-del').hidden = !r;
+  fillDiary(values);
+  armDelete($('d-del'), () => during($('ddlg'), $('d-del'), $('d-err'), async () => {
+    await write('deleteRecord', r.id, r.updated, token); records = records.filter(x => x.id !== r.id); keepDraft(dKey, null); $('ddlg').close(); render(); toast('삭제했어요. 시트의 휴지통 칸에 남아요.');
+  }));
+  $('ddlg').showModal();
+}
+$('d-fresh').onclick = () => {
+  if (dHold) {
+    const kept = readDraft(dKey); dHold = false;
+    if (kept) fillDiary({...dOriginal, ...kept});
+    $('d-note-text').textContent = '임시 글을 불러왔어요. 저장하면 지금 내용을 바꿔요.'; $('d-fresh').textContent = '처음부터';
+  } else {
+    if (!confirm('쓰던 내용을 지우고 처음 상태로 돌아갈까요?')) return;
+    keepDraft(dKey, null); fillDiary(dEdit ? diaryFrom(dEdit) : diaryFrom(null, dOriginal.date)); $('d-note').hidden = true;
+  }
+};
+$('dform').addEventListener('input', () => { showPlace(); saveDraft(); });
+$('dform').addEventListener('change', ev => { if (ev.target.id !== 'd-photo') saveDraft(); });
+$('d-close').onclick = () => {
+  if (photos.some(p => typeof p !== 'string') && !confirm('새로 고른 사진은 임시로 남지 않아요. 닫을까요?')) return;
+  saveDraft(); $('ddlg').close();
+};
+$('dform').onsubmit = ev => {
+  ev.preventDefault(); if (shrinking || $('ddlg').dataset.busy) return;
+  const v = diaryValues(), area = v.area.trim(), say = (id, text) => { $('d-err').textContent = text; $('d-err').hidden = false; $(id).focus(); };
+  if (!v.date) return say('d-date', '날짜를 골라 주세요.');
+  if (!v.title.trim()) return say('d-title', '제목을 적어 주세요.');
+  const {hidden, ...old} = dEdit || {};
+  const item = {...old, id: dId, cat: v.cat, date: v.date, title: v.title.trim(), memo: v.memo.trim(), who: v.who.trim(), area,
+    type: area ? v.type : '', stars: area ? v.stars : 0, again: area ? v.again : false, book: v.book};
+  const base = dEdit?.updated || 0, key = dKey;
+  dHold = false;
+  during($('ddlg'), $('d-save'), $('d-err'), async () => {
+    await uploadPhotos(photos, $('d-save'), saveDraft);
+    const saved = await write('saveRecord', {...item, photos}, base, token);
+    records = put(records, saved); keepDraft(key, null); $('ddlg').close();
+    dv.month = saved.date.slice(0,7); dv.day = saved.date; render(); toast('저장했어요.');
   });
 };
 for (let m = 1; m <= 12; m++) $('a-month').append(new Option(`${m}월`, m));
@@ -915,26 +1183,32 @@ function listRows(kind, entries){
 function drawCats(){
   const used = (key, name) => records.filter(r => r[key] === name).length;
   const label = el('label','', '틱틱 지난 일정을 남길 분류'), select = el('select');
-  select.id = 'c-plan'; options(select, catNames(), planCat); select.disabled = listBusy;
+  select.id = 'c-plan'; options(select, recordCats(), planCat); select.disabled = listBusy;
   select.onchange = () => quickChange({kind:'cat', op:'plan', name: select.value}); label.append(select);
   $('cat-box').replaceChildren(
     panel('기록 분류', [btn('', '+ 분류', () => openList('cat'))], el('p','note','이름을 누르면 고치거나 지울 수 있어요.'),
-      ...listRows('cat', cats.map(c => [c.name, `${GROUPS[c.group]} · ${used('cat', c.name)}건`])), label),
-    panel('방문 종류', [btn('', '+ 종류', () => openList('type'))],
-      ...(types.length ? listRows('type', types.map(t => [t, `${used('type', t)}건`])) : [el('div','empty','방문 종류가 없어요.')])));
+      ...listRows('cat', cats.filter(c => c.group !== 'diary').map(c => [c.name, `${GROUPS[c.group] || c.group} · ${used('cat', c.name)}건`])), label),
+    panel('일기 분류', [btn('', '+ 일기 분류', () => openList('cat', undefined, true))],
+      ...listRows('cat', cats.filter(c => c.group === 'diary').map(c => [c.name, `일기 ${used('cat', c.name)}건`]))),
+    panel('장소 종류 (일기)', [btn('', '+ 종류', () => openList('type'))],
+      ...(types.length ? listRows('type', types.map(t => [t, `${used('type', t)}건`])) : [el('div','empty','장소 종류가 없어요.')])));
 }
-function openList(kind, name){
-  const isCat = kind === 'cat', old = name !== undefined, what = isCat ? '분류' : '방문 종류';
+function openList(kind, name, asDiary){
+  const isCat = kind === 'cat', old = name !== undefined, diary = isCat && (old ? groupOf(name) === 'diary' : !!asDiary);
+  const what = !isCat ? '장소 종류' : diary ? '일기 분류' : '분류';
   const count = old ? records.filter(r => (isCat ? r.cat : r.type) === name).length : 0;
+  const side = diary ? diaryCats() : recordCats();
   $('chead').textContent = old ? `${what} 고치기` : `새 ${what}`;
   $('c-name').value = old ? name : '';
-  $('c-group-box').hidden = !isCat;
-  $('c-group').replaceChildren(...Object.entries(GROUPS).map(([key, text]) => new Option(text, key))); $('c-group').value = old ? groupOf(name) : 'memo';
-  const note = !count ? '' : isCat ? `이 분류의 기록 ${count}건. 이름을 바꾸면 기록도 함께 바뀌어요.` : `이 종류의 기록 ${count}건. 이름을 바꾸면 기록도 함께 바뀌고, 삭제하면 기록에는 지금 이름이 남아요.`;
+  $('c-group-box').hidden = !isCat || diary;
+  $('c-group').replaceChildren(...Object.entries(GROUPS).filter(([key]) => (key === 'diary') === diary).map(([key, text]) => new Option(text, key)));
+  $('c-group').value = diary ? 'diary' : old ? groupOf(name) : 'memo';
+  const one = diary ? '일기' : '기록';
+  const note = !count ? '' : isCat ? `이 분류의 ${one} ${count}건. 이름을 바꾸면 ${one}도 함께 바뀌어요.` : `이 종류의 일기 ${count}건. 이름을 바꾸면 일기도 함께 바뀌고, 삭제하면 일기에는 지금 이름이 남아요.`;
   $('c-note').textContent = note; $('c-note').hidden = !note;
   $('c-move-box').hidden = !(isCat && count);
-  $('c-move').replaceChildren(new Option('옮길 분류 고르기', ''), ...catNames().filter(n => n !== name).map(n => new Option(n, n)));
-  $('c-err').hidden = true; $('c-del').hidden = !old || (isCat && cats.length === 1);
+  $('c-move').replaceChildren(new Option('옮길 분류 고르기', ''), ...side.filter(n => n !== name).map(n => new Option(n, n)));
+  $('c-err').hidden = true; $('c-del').hidden = !old || (isCat && side.length === 1);
   armDelete($('c-del'), () => during($('cdlg'), $('c-del'), $('c-err'), async () => {
     const moveTo = $('c-move').value;
     if (isCat && count && !moveTo) throw new Error('기록을 옮길 분류를 골라 주세요.');
@@ -1003,7 +1277,7 @@ for (const d of document.querySelectorAll('dialog')) {
   // 뒤로 가기 등으로 억지로 닫혀도 저장은 계속되므로 다시 열어 둠
   d.addEventListener('close', () => { if (d.dataset.busy && !d.open) setTimeout(() => { if (d.dataset.busy && !d.open) d.showModal(); }); });
 }
-$('add').onclick = () => openRecord(null, tab === 'visit' && !words ? visitCat() : null, tab === 'anni' && !words ? picked : null);
+$('add').onclick = () => tab === 'diary' && !words ? openDiary(null, diaryDate()) : openRecord(null, null, tab === 'anni' && !words ? picked : null);
 $('q').oninput = () => { words = $('q').value.trim(); render(); };
 // 다른 기기에서 바꾼 내용을 가져오기: 화면으로 돌아왔을 때 1분이 지났으면 새로 불러옴
 document.addEventListener('visibilitychange', () => {
