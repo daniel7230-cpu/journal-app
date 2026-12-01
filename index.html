@@ -214,6 +214,12 @@ dialog textarea{resize:vertical}
 .draftnote{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0;font-size:13.5px;border:1px solid var(--warn);border-radius:6px;padding:6px 10px;color:var(--warn)}
 .place{display:flex;flex-direction:column;gap:10px;border:1px solid var(--line);border-radius:6px;padding:10px}
 .starline{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.more{display:flex;flex-direction:column;gap:12px}
+.more:empty{display:none}
+.xplace{display:flex;flex-direction:column;gap:10px}
+.xplace .drop{align-self:flex-end}
+#d-addplace{align-self:flex-start}
+.dchips .dplace{border-radius:16px;padding:5px 14px;gap:0 7px}
 .filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .filters select,.pager select{background:#070a1a;border:1px solid var(--line2);border-radius:99px;padding:4px 10px;min-height:32px;font-size:13px;color:var(--ink)}
 .filters button{min-height:32px;padding:2px 12px;font-size:13px}
@@ -368,6 +374,8 @@ body{padding-bottom:env(safe-area-inset-bottom)}
       <div class="starline"><span>장소 별점</span><div class="rate" id="d-rate" role="group" aria-label="장소 별점"></div></div>
       <label class="check"><input type="checkbox" id="d-again">다시 가고 싶어요</label>
     </div>
+    <div class="more" id="d-more"></div>
+    <button type="button" id="d-addplace" hidden>+ 장소 추가</button>
     <label class="check"><input type="checkbox" id="d-book">책자에 담기</label>
     <p class="err" id="d-err" role="alert" hidden></p>
     <div class="acts"><button type="button" class="danger left" id="d-del">삭제</button><button type="button" id="d-close">닫기</button><button class="primary" id="d-save">저장</button></div>
