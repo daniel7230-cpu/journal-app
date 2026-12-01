@@ -126,10 +126,11 @@ function need(id){ if (photoData.has(id)) return; wanted.add(id); clearTimeout(p
 async function fetchPhotos(){
   const ids = [...wanted].slice(0, 6); if (!ids.length) return;
   ids.forEach(id => { wanted.delete(id); photoData.set(id, null); });
-  try {
-    const got = await call('getPhotos', ids);
-    for (const id of ids) { if (got[id] === undefined) { photoData.delete(id); wanted.add(id); } else photoData.set(id, got[id]); }
-  } catch { ids.forEach(id => photoData.delete(id)); }
+  const left = await quick.fromDevice(ids);
+  if (left.length) try {
+    const got = await call('getPhotos', left);
+    for (const id of left) { if (got[id] === undefined) { photoData.delete(id); wanted.add(id); } else { photoData.set(id, got[id]); quick.keepPhoto(id, got[id]); } }
+  } catch { left.forEach(id => photoData.delete(id)); quick.may(); }
   for (const img of document.querySelectorAll('img[data-photo]')) paint(img);
   if (wanted.size) fetchPhotos();
 }
@@ -798,7 +799,7 @@ function entry(r, many){
   if (!several && places[0]?.again) chips_.append(el('span','dchip', '다시 갈 곳'));
   if (chips_.children.length) box.append(chips_);
   if (r.hidden) { add(box, el('div','', '🔒 잠긴 일기예요.'), add(el('div','dacts'), btn('', '잠금 풀기', () => openUnlock()))); return box; }
-  if (r.photos.length) box.append(diaryPhotos(r.photos));
+  if (r.photos.length) box.append(diaryPhotos(r.photos), ...quick.photoHint(r.photos));
   if (r.memo) box.append(el('div','dtext', r.memo));
   const mark = btn('', r.book ? '📖 책자에 담음' : '📖 책자에 담기', () => toggleBook(r));
   mark.setAttribute('aria-pressed', !!r.book); mark.disabled = marking.has(r.id);
@@ -1013,7 +1014,13 @@ async function viewPhoto(list, n, removable){
   if (typeof photo !== 'string') { img.src = photo.full || photo.url; return; }
   const id = photo.split(':')[0]; $('pdlg').dataset.photo = id; note.textContent = '불러오는 중이에요…';
   try {
+    const had = photoData.get(id) || await quick.devicePhoto(id);
+    if ($('pdlg').dataset.photo !== id) return;
+    if (had) { img.src = had; note.textContent = ''; return; }
+    await quick.forPhoto();
+    if ($('pdlg').dataset.photo !== id) return;
     const data = (await call('getPhotos', [id]))[id];
+    quick.keepPhoto(id, data);
     if ($('pdlg').dataset.photo !== id) return;
     if (data) { img.src = data; note.textContent = ''; } else note.textContent = '드라이브에서 사진을 찾지 못했어요.';
   } catch (e) { note.textContent = e.message; }

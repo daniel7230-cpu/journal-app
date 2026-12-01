@@ -308,6 +308,10 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 #login .acts{display:flex;gap:10px;justify-content:flex-end}
 #login-note:empty{display:none}
 #logout{display:block;margin:28px auto 16px;font-size:13px;position:relative}
+/* 아직 받지 않은 사진은 깨진 그림 대신 빈 칸 */
+.dpic img:not([src]),.photos img:not([src]){visibility:hidden}
+#p-img:not([src]){display:none}
+.dpage .dlogin{align-self:center;min-height:40px;padding:4px 18px;font-size:14px;border-color:#1d6f78;color:#175c64}
 </style>
 </head>
 <body>
