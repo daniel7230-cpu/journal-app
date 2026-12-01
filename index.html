@@ -270,6 +270,15 @@ dialog textarea{resize:vertical}
 .dpage button[aria-pressed="true"]{background:#1d6f78;border-color:#1d6f78;color:#fff}
 .dpage .dpic:hover{border:0}
 .dfoot{margin-top:auto;display:flex;justify-content:space-between;font-size:11px;letter-spacing:.25em;color:#8696a0;border-top:1px solid #e1e8eb;padding-top:7px}
+/* 다시 갈 곳 장소 목록 */
+.spot{display:flex;gap:10px;align-items:center;border-top:1px solid var(--line)}
+.spot .where{flex:1;min-width:0;text-align:left;background:transparent;border:0;border-radius:0;padding:10px 4px;color:var(--ink);overflow-wrap:anywhere}
+.spot .where:hover{background:var(--hover)}
+.spot strong{display:block;font-weight:600}
+.spot small{display:flex;flex-wrap:wrap;gap:2px 8px;color:var(--muted);font-size:12.5px}
+.spot small b{font-weight:400;color:var(--warn);letter-spacing:1px}
+.spot .maplink{flex:none;display:inline-flex;align-items:center;min-height:38px;padding:5px 13px;border:1px solid #03c75a;border-radius:99px;color:#7bf0a8;font-size:13px;text-decoration:none;white-space:nowrap}
+.spot .maplink:hover{background:color-mix(in srgb,#03c75a 22%,transparent)}
 /* 가족 · 기념일 */
 .row.fam{grid-template-columns:64px minmax(0,1fr)}
 .row.fam time{align-self:start;white-space:nowrap}

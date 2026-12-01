@@ -830,7 +830,7 @@ function diaryBar(){
   pickStars.onchange = () => { dv.stars = Number(pickStars.value); render(); };
   const flag = (key, name) => { const b = btn('', name, () => { dv[key] = !dv[key]; render(); }); b.setAttribute('aria-pressed', dv[key]); return b; };
   add(row, pickType, pickStars, flag('again', '다시 갈 곳'), flag('book', '책자에 담은 것'));
-  const view = chips(['일기장', '달력'], dv.view === 'cal' ? '달력' : '일기장', v => { dv.view = v === '달력' ? 'cal' : 'book'; render(); });
+  const view = chips(['일기장', '달력'], dv.again ? '' : dv.view === 'cal' ? '달력' : '일기장', v => { dv.view = v === '달력' ? 'cal' : 'book'; dv.again = false; render(); });
   view.id = 'dv-view';
   const cat = chips(['전체', ...diaryCats()], dv.cat, v => { dv.cat = v; render(); });
   cat.id = 'dv-cat';
@@ -889,6 +889,38 @@ function calendarView(){
       : [panel(nice(dv.day), [], el('div','empty','이 날은 일기가 없어요.'), ...marksOn(dv.day).map(t => el('div','', t)), btn('', '+ 이 날 일기', () => openDiary(null, dv.day)))])];
 }
 const diaryDate = () => dv.view === 'cal' && dv.day ? dv.day : '';
+// 네이버지도에서 장소 이름으로 찾기. 설치형 앱(안드로이드)은 지도 앱을 바로 열고(없으면 웹 지도),
+// 그 밖에는 웹 지도를 새 창으로 엽니다. 갤럭시탭은 PC 화면으로 보일 때가 있어 터치도 함께 확인합니다.
+function mapLink(name){
+  const q = encodeURIComponent(name), web = `https://map.naver.com/p/search/${q}`, a = el('a','maplink','네이버지도');
+  const ua = navigator.userAgent, android = /Android/i.test(ua) || (/Linux/i.test(ua) && navigator.maxTouchPoints > 1);
+  if (typeof cloud !== 'undefined' && android) {
+    a.href = `intent://search?query=${q}&appname=journal.app#Intent;scheme=nmap;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=com.nhn.android.nmap;S.browser_fallback_url=${encodeURIComponent(web)};end`;
+  } else { a.href = web; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+  a.setAttribute('aria-label', `${name} 네이버지도에서 보기`);
+  return a;
+}
+// [다시 갈 곳]: 일기 대신 장소 목록. 같은 이름은 한 줄로 묶고 가장 최근에 표시한 때의 내용을 보여 줌
+function againView(){
+  const spotKey = name => name.trim().toLowerCase().replace(/\s+/g, ' '), spots = new Map(), visits = new Map();
+  for (const r of diaries()) for (const p of placesOf(r)) { const k = spotKey(p.area); if (!visits.has(k)) visits.set(k, new Set()); visits.get(k).add(r.date); }
+  for (const r of byDate(matched())) for (const p of placesOf(r).filter(placeFits)) if (!spots.has(spotKey(p.area))) spots.set(spotKey(p.area), {...p, date: r.date});
+  const rows = [...spots.entries()].map(([key, p]) => {
+    const row = el('div','spot'), where = btn('where', undefined, () => openSpot(p.date)), info = el('small');
+    add(info, p.type && el('span','', p.type), p.stars ? el('b','', '★'.repeat(p.stars) + '☆'.repeat(5 - p.stars)) : null,
+      el('span','', `${p.date.replaceAll('-', '.')} 방문`), visits.get(key).size > 1 && el('span','', `모두 ${visits.get(key).size}번`));
+    add(where, el('strong','', p.area), info);
+    return add(row, where, mapLink(p.area));
+  });
+  if (!rows.length) return [el('div','empty glass pad', dv.cat !== '전체' || dv.type !== '전체' || dv.stars || dv.book
+    ? '고른 조건에 맞는 장소가 없어요.' : '아직 없어요. 일기에서 장소의 [다시 가고 싶어요]를 체크하면 여기에 모여요.')];
+  return [panel(`다시 갈 곳 ${rows.length}곳`, [], ...rows)];
+}
+// 목록의 장소를 누르면 그날 일기로
+function openSpot(date){
+  Object.assign(dv, {view:'book', month: date.slice(0,7), cat:'전체', type:'전체', stars:0, again:false, book:false}); render();
+  document.querySelector(`.dpage[data-date="${date}"]`)?.scrollIntoView({block:'start'});
+}
 const VIEWS = {
   home(){
     const box = el('div','home');
@@ -900,6 +932,7 @@ const VIEWS = {
     return [panel('한 줄 기록', [], quickForm()), chips(['전체', ...recordCats()], filter, v => { filter = v; if (v !== '전체') { draft.cat = v; draft.id = ''; } render(); }), ...archive(list)];
   },
   diary(){
+    if (dv.again) return [diaryBar(), ...againView()];
     return [diaryBar(), yearAgo(), ...(dv.view === 'cal' ? calendarView() : bookView())].filter(Boolean);
   },
   anni(){

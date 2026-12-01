@@ -1,6 +1,6 @@
 // 화면 파일만 저장합니다. 새 파일을 먼저 받고, 인터넷이 없을 때만 저장해 둔 화면을 씁니다.
 // 구글에서 불러온 자료는 다른 주소라서 여기에 저장되지 않습니다.
-const NAME = 'journal-app-8';
+const NAME = 'journal-app-9';
 const FILES = ['./', 'index.html', 'app.js', 'cloud.js', 'quick.js', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', event => {
