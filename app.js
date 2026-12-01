@@ -892,10 +892,12 @@ const diaryDate = () => dv.view === 'cal' && dv.day ? dv.day : '';
 // 네이버지도에서 장소 이름으로 찾기. 설치형 앱(안드로이드)은 지도 앱을 바로 열고(없으면 웹 지도),
 // 그 밖에는 웹 지도를 새 창으로 엽니다. 갤럭시탭은 PC 화면으로 보일 때가 있어 터치도 함께 확인합니다.
 function mapLink(name){
-  const q = encodeURIComponent(name), web = `https://map.naver.com/p/search/${q}`, a = el('a','maplink','네이버지도');
+  // 구글 웹 화면은 코드 속 주소의 빗금 두 개 뒤를 설명으로 보고 잘라 버릴 수 있어 나눠 적음
+  const slashes = '/' + '/';
+  const q = encodeURIComponent(name), web = 'https:' + slashes + 'map.naver.com/p/search/' + q, a = el('a','maplink','네이버지도');
   const ua = navigator.userAgent, android = /Android/i.test(ua) || (/Linux/i.test(ua) && navigator.maxTouchPoints > 1);
   if (typeof cloud !== 'undefined' && android) {
-    a.href = `intent://search?query=${q}&appname=journal.app#Intent;scheme=nmap;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=com.nhn.android.nmap;S.browser_fallback_url=${encodeURIComponent(web)};end`;
+    a.href = 'intent:' + slashes + 'search?query=' + q + '&appname=journal.app#Intent;scheme=nmap;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=com.nhn.android.nmap;S.browser_fallback_url=' + encodeURIComponent(web) + ';end';
   } else { a.href = web; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
   a.setAttribute('aria-label', `${name} 네이버지도에서 보기`);
   return a;
