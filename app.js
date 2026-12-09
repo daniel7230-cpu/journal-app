@@ -831,7 +831,7 @@ function diaryBar(){
   pickStars.onchange = () => { dv.stars = Number(pickStars.value); render(); };
   const flag = (key, name) => { const b = btn('', name, () => { dv[key] = !dv[key]; render(); }); b.setAttribute('aria-pressed', dv[key]); return b; };
   add(row, pickType, pickStars, flag('again', '다시 갈 곳'), flag('book', '책자에 담은 것'));
-  const view = chips(['일기장', '달력'], dv.again ? '' : dv.view === 'cal' ? '달력' : '일기장', v => { dv.view = v === '달력' ? 'cal' : 'book'; dv.again = false; render(); });
+  const view = chips(['일기장', '달력', '오늘'], dv.again ? '' : dv.view === 'cal' ? '달력' : dv.view === 'day' ? '오늘' : '일기장', v => { dv.view = v === '달력' ? 'cal' : v === '오늘' ? 'day' : 'book'; dv.again = false; render(); });
   view.id = 'dv-view';
   const cat = chips(['전체', ...diaryCats()], dv.cat, v => { dv.cat = v; render(); });
   cat.id = 'dv-cat';
@@ -847,6 +847,29 @@ function yearAgo(){
       document.querySelector(`.dpage[data-date="${r.date}"]`)?.scrollIntoView({block:'start'}); };
     return b;
   }));
+}
+// [오늘]: 같은 월·일에 적은 일기를 올해부터 5년 치 한 화면에. ‹ › 로 하루씩, 월·일을 골라 아무 날이나 볼 수 있음
+function sameDayView(){
+  const md = dv.md || TODAY.slice(5), month_ = Number(md.slice(0, 2)), day_ = Number(md.slice(3));
+  const days = byDay(matched().filter(r => r.date.slice(5) === md && Number(r.date.slice(0,4)) > Y - 5 && Number(r.date.slice(0,4)) <= Y));
+  const move = n => { dv.md = iso(new Date(2024, month_ - 1, day_ + n, 12)).slice(5); render(); };   // 2024는 2월 29일이 있는 해
+  const prev = btn('', '‹', () => move(-1)), next = btn('', '›', () => move(1)), pickM = el('select'), pickD = el('select');
+  prev.id = 'dv-day-prev'; next.id = 'dv-day-next'; prev.setAttribute('aria-label','하루 전'); next.setAttribute('aria-label','하루 뒤');
+  pickM.id = 'dv-md-m'; pickM.setAttribute('aria-label','월'); pickD.id = 'dv-md-d'; pickD.setAttribute('aria-label','일');
+  pickM.replaceChildren(...Array.from({length: 12}, (_, i) => new Option(`${i + 1}월`, i + 1))); pickM.value = month_;
+  pickD.replaceChildren(...Array.from({length: new Date(2024, month_, 0).getDate()}, (_, i) => new Option(`${i + 1}일`, i + 1))); pickD.value = day_;
+  const set = (m, d) => { dv.md = iso(new Date(2024, m - 1, Math.min(d, new Date(2024, m, 0).getDate()), 12)).slice(5); render(); };
+  pickM.onchange = () => set(Number(pickM.value), day_); pickD.onchange = () => set(month_, Number(pickD.value));
+  const home = md === TODAY.slice(5) ? null : btn('', '오늘', () => { dv.md = ''; render(); }); if (home) home.id = 'dv-day-today';
+  const bar = add(el('div','pager'), prev, pickM, pickD, next, home);
+  if (!days.size) return [bar, el('div','empty glass pad', `${month_}월 ${day_}일에 적은 일기가 ${Y - 4}년부터 ${Y}년까지는 없어요.`)];
+  const out = [bar, el('p','note', `${month_}월 ${day_}일 · ${Y - 4}~${Y}년 중 ${days.size}년에 일기가 있어요`)];
+  for (const [date, items] of days) {
+    const yr = date.slice(0, 4), n = [...byDay(diaries()).keys()].filter(k => k.startsWith(yr)).reverse().indexOf(date) + 1, page = dayPage(date, items, n);
+    page.classList.add('compact');
+    out.push(el('div','dago', Number(yr) === Y ? `${yr}년 · 올해` : `${yr}년 · ${Y - Number(yr)}년 전`), page);
+  }
+  return out;
 }
 function bookView(){
   const list = matched(), days = byDay(list), months = [...new Set([...days.keys()].map(k => k.slice(0,7)))];
@@ -936,7 +959,7 @@ const VIEWS = {
   },
   diary(){
     if (dv.again) return [diaryBar(), ...againView()];
-    return [diaryBar(), yearAgo(), ...(dv.view === 'cal' ? calendarView() : bookView())].filter(Boolean);
+    return [diaryBar(), dv.view === 'day' ? null : yearAgo(), ...(dv.view === 'cal' ? calendarView() : dv.view === 'day' ? sameDayView() : bookView())].filter(Boolean);
   },
   anni(){
     const grid = el('div','grid'); grid.append(...WEEK.map(w => el('div','w', w)));
