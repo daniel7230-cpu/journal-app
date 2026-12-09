@@ -861,7 +861,25 @@ function sameDayView(){
   const set = (m, d) => { dv.md = iso(new Date(2024, m - 1, Math.min(d, new Date(2024, m, 0).getDate()), 12)).slice(5); render(); };
   pickM.onchange = () => set(Number(pickM.value), day_); pickD.onchange = () => set(month_, Number(pickD.value));
   const home = md === TODAY.slice(5) ? null : btn('', '오늘', () => { dv.md = ''; render(); }); if (home) home.id = 'dv-day-today';
-  const bar = add(el('div','pager'), prev, pickM, pickD, next, home);
+  const allBtn = btn('', dv.all ? '하루씩' : '전체', () => { dv.all = !dv.all; render(); }); allBtn.id = 'dv-day-all';
+  if (dv.all) {
+    const inRange = byDay(matched().filter(r => Number(r.date.slice(0,4)) > Y - 5 && Number(r.date.slice(0,4)) <= Y)), groups = new Map(), top = add(el('div','pager'), allBtn);
+    for (const date of inRange.keys()) { const k = date.slice(5); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(date); }
+    const keys = [...groups.keys()].sort();
+    if (!keys.length) return [top, el('div','empty glass pad', `${Y - 4}년부터 ${Y}년까지 적은 일기가 없어요.`)];
+    const out = [top, el('p','note', `${Y - 4}~${Y}년 · 일기가 있는 ${keys.length}개 날짜, ${inRange.size}편`)], yearDays = {};
+    for (const k of byDay(diaries()).keys()) (yearDays[k.slice(0,4)] = yearDays[k.slice(0,4)] || []).unshift(k);
+    for (const k of keys) {
+      out.push(el('div','dgroup', `${Number(k.slice(0,2))}월 ${Number(k.slice(3))}일`));
+      for (const date of groups.get(k)) {
+        const yr = date.slice(0, 4), page = dayPage(date, inRange.get(date), yearDays[yr].indexOf(date) + 1);
+        page.classList.add('compact');
+        out.push(el('div','dago', Number(yr) === Y ? `${yr}년 · 올해` : `${yr}년 · ${Y - Number(yr)}년 전`), page);
+      }
+    }
+    return out;
+  }
+  const bar = add(el('div','pager'), prev, pickM, pickD, next, home, allBtn);
   if (!days.size) return [bar, el('div','empty glass pad', `${month_}월 ${day_}일에 적은 일기가 ${Y - 4}년부터 ${Y}년까지는 없어요.`)];
   const out = [bar, el('p','note', `${month_}월 ${day_}일 · ${Y - 4}~${Y}년 중 ${days.size}년에 일기가 있어요`)];
   for (const [date, items] of days) {
