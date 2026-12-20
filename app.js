@@ -1011,7 +1011,7 @@ const VIEWS = {
 };
 // ---- 경조사: '경조사비' 분류의 기록을 받은 것·준 것으로 모아 봄 (구분은 기록의 type 칸에 둠)
 const KJ = '경조사비', KJ_GET = '받은 것', KJ_GIVE = '준 것';
-const kj = {dir:'전체', person:null};
+const kj = {dir:'전체', person:null, q:''};
 const kjAll = () => records.filter(r => r.cat === KJ);
 const kjDir = r => r.type === KJ_GET ? KJ_GET : KJ_GIVE;
 function kjSums(list){ let give = 0, get = 0; for (const r of list) { if (kjDir(r) === KJ_GET) get += r.amount; else give += r.amount; } return {give, get}; }
@@ -1021,25 +1021,46 @@ function kjRow(r){
   add(b, el('time','', md(r.date)), el('span', `tag ${kjDir(r) === KJ_GET ? 'in' : 'k-money'}`, kjDir(r)), text, el('span','amt', r.hidden ? '🔒' : won(r.amount)));
   return b;
 }
+const KJ_NY = '나연 측';
+const kjNy = r => (r.memo || '').startsWith(KJ_NY);
 function kjView(){
   if (!cats.some(c => c.name === KJ)) return [panel('경조사', [], el('div','empty', `설정의 분류에 '${KJ}'(돈 분류)를 먼저 만들어 주세요. 이름이 같아야 이 화면에 모여요.`))];
-  const all = kjAll(), locked = all.some(r => r.hidden), base = kj.person === null ? all : all.filter(r => (r.who || '') === kj.person);
-  const list = base.filter(r => kj.dir === '전체' || kjDir(r) === kj.dir), sum = kjSums(base);
-  const stat = (name, v) => add(el('div','stat glass'), el('small','', name), el('b','', locked ? '🔒' : won(v)));
-  const stats = add(el('div','stats'), stat('받은 것', sum.get), stat('준 것', sum.give), stat('받은 것 − 준 것', sum.get - sum.give));
-  const out = [chips(['전체', KJ_GET, KJ_GIVE], kj.dir, v => { kj.dir = v; render(); }), stats];
+  const all = kjAll(), locked = all.some(r => r.hidden);
+  const stat = (name, v) => add(el('div','stat glass'), el('small','', name), el('b','', locked ? '🔒' : v));
+  const out = [], box = el('div'), q = el('input', 'search'), stBox = el('div');
+  q.type = 'search'; q.placeholder = '이름·내용·메모 찾기'; q.value = kj.q || ''; q.setAttribute('aria-label', '경조사 검색');
+  const draw = () => {
+    const w = (kj.q || '').trim().toLowerCase(), hit = r => !w || [r.who, r.title, r.memo, r.type].some(x => (x || '').toLowerCase().includes(w));
+    const dirOk = r => kj.dir === '전체' || kjDir(r) === kj.dir;
+    const mine = all.filter(r => !kjNy(r) && dirOk(r) && hit(r)), ny = all.filter(r => kjNy(r) && dirOk(r) && hit(r));
+    const shown = w ? [...mine, ...ny] : mine, fs = kjSums(shown);
+    stBox.replaceChildren(kj.dir === '전체'
+      ? add(el('div','stats'), stat('받은 것', won(fs.get)), stat('준 것', won(fs.give)), stat('받은 것 − 준 것', won(fs.get - fs.give)))
+      : add(el('div','stats'), stat(kj.dir + ' 합계', won(kj.dir === KJ_GET ? fs.get : fs.give)), stat('건수', shown.length + '건')));
+    const parts = [panel(w ? '검색 결과' : '내역', [el('span','', `${shown.length}건`)], ...(shown.length ? byDate(shown).map(kjRow) : [el('div','empty', w ? '찾는 기록이 없어요.' : all.length ? '기록이 없어요.' : '아직 경조사 기록이 없어요. 오른쪽 아래 + 경조사 로 적어 보세요.')]))];
+    if (!w && mine.length) {
+      const pm = new Map();
+      for (const r of mine) { const k = r.who || ''; const p = pm.get(k) || {n:0, get:0, give:0}; p.n++; if (kjDir(r) === KJ_GET) p.get += r.amount; else p.give += r.amount; pm.set(k, p); }
+      const pd = el('details', 'glass'), ps = el('summary', '', `사람별 보기 · ${pm.size}명 (눌러서 펼치기)`);
+      ps.style.cssText = 'cursor:pointer;padding:14px 16px;font-weight:700';
+      add(pd, ps, ...[...pm].sort((a, b) => a[0].localeCompare(b[0], 'ko')).map(([name, p]) => {
+        const b = btn('row', undefined, () => { kj.q = name; q.value = name; draw(); scrollTo({top:0}); });
+        return add(b, el('time','', `${p.n}건`), el('span','', name || '(이름 없음)'), el('span','amt', locked ? '🔒' : kj.dir === KJ_GET ? won(p.get) : kj.dir === KJ_GIVE ? won(p.give) : `받 ${won(p.get)} · 준 ${won(p.give)}`));
+      }));
+      parts.push(pd);
+    }
+    if (!w && ny.length) {
+      const ns = kjSums(ny), d = el('details', 'glass'), sm = el('summary', '', `${KJ_NY} · ${ny.length}건 · ${locked ? '🔒' : won(ns.get + ns.give)} (눌러서 펼치기)`);
+      sm.style.cssText = 'cursor:pointer;padding:14px 16px;font-weight:700';
+      add(d, sm, ...byDate(ny).map(kjRow)); parts.push(d);
+    }
+    box.replaceChildren(...parts);
+  };
+  q.oninput = () => { kj.q = q.value; draw(); };
+  out.push(chips(['전체', KJ_GET, KJ_GIVE], kj.dir, v => { kj.dir = v; render(); }), q, stBox);
   out.push(btn('', '여러 건 붙여 넣기', () => openKjb()));
   if (locked) out.push(btn('', '🔒 금액 풀기', () => openUnlock()));
-  if (kj.person === null) {
-    const people = new Map();
-    for (const r of all) { const k = r.who || ''; const p = people.get(k) || {n:0, give:0, get:0, last:''}; p.n++; if (kjDir(r) === KJ_GET) p.get += r.amount; else p.give += r.amount; if (r.date > p.last) p.last = r.date; people.set(k, p); }
-    const rows = [...people].sort((a, b) => b[1].last.localeCompare(a[1].last)).map(([name, p]) => {
-      const b = btn('row', undefined, () => { kj.person = name; render(); scrollTo({top:0}); }), t = el('span','', name || '(이름 없음)');
-      add(b, el('time','', `${p.n}건`), t, el('span','amt', locked ? '🔒' : `받 ${won(p.get)} · 준 ${won(p.give)}`)); return b;
-    });
-    out.push(panel('사람별', [], ...(rows.length ? rows : [el('div','empty','아직 경조사 기록이 없어요. 오른쪽 아래 + 경조사 로 적어 보세요.')])));
-  } else out.push(panel(kj.person || '(이름 없음)', [btn('', '← 전체 사람', () => { kj.person = null; render(); })], ...(list.length ? [] : [el('div','empty','이 사람과 주고받은 기록이 없어요.')])));
-  out.push(panel('내역', [], ...(list.length ? byDate(list).map(kjRow) : [el('div','empty','기록이 없어요.')])));
+  draw(); out.push(box);
   return out;
 }
 let kjEdit = null, kjId = '';
