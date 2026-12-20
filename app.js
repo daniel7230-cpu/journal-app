@@ -606,6 +606,7 @@ function shut(){
   lockState = {...lockState, open:false};
   records = records.map(r => lockState.cats.includes(r.cat) ? {...r, amount:0, tax:0, asset:0, memo:'', photos:[], hidden:true} : r);
   if ($('rdlg').open && editing && lockState.cats.includes(editing.cat) && !$('rdlg').dataset.busy) $('rdlg').close();
+  if ($('kjdlg').open && lockState.cats.includes(KJ) && !$('kjdlg').dataset.busy) $('kjdlg').close();
   if ($('ddlg').open && lockState.cats.includes($('d-cat').value) && !$('ddlg').dataset.busy) {
     saveDraft(); $('ddlg').close(); photos = [];
     setTimeout(() => toast('잠겨서 일기 창을 닫았어요. 쓰던 글은 화면을 닫기 전까지 남아 있어요.'), 50);
@@ -1006,15 +1007,76 @@ const VIEWS = {
         planPanel()));
     return [alertCard(), two];
   },
+  gyeong: kjView,
 };
-const NAV = [['home','⌂','홈'], ['list','▤','기록'], ['diary','✎','일기'], ['anni','♥','기념일'], ['set','⚙','설정']];
+// ---- 경조사: '경조사비' 분류의 기록을 받은 것·준 것으로 모아 봄 (구분은 기록의 type 칸에 둠)
+const KJ = '경조사비', KJ_GET = '받은 것', KJ_GIVE = '준 것';
+const kj = {dir:'전체', person:null};
+const kjAll = () => records.filter(r => r.cat === KJ);
+const kjDir = r => r.type === KJ_GET ? KJ_GET : KJ_GIVE;
+function kjSums(list){ let give = 0, get = 0; for (const r of list) { if (kjDir(r) === KJ_GET) get += r.amount; else give += r.amount; } return {give, get}; }
+function kjRow(r){
+  const b = btn('arch', undefined, () => openKj(r)), text = el('span','text');
+  add(text, el('span','', `${r.who || '(이름 없음)'} · ${r.title}`), r.memo && el('small','', r.memo));
+  add(b, el('time','', md(r.date)), el('span', `tag ${kjDir(r) === KJ_GET ? 'in' : 'k-money'}`, kjDir(r)), text, el('span','amt', r.hidden ? '🔒' : won(r.amount)));
+  return b;
+}
+function kjView(){
+  if (!cats.some(c => c.name === KJ)) return [panel('경조사', [], el('div','empty', `설정의 분류에 '${KJ}'(돈 분류)를 먼저 만들어 주세요. 이름이 같아야 이 화면에 모여요.`))];
+  const all = kjAll(), locked = all.some(r => r.hidden), base = kj.person === null ? all : all.filter(r => (r.who || '') === kj.person);
+  const list = base.filter(r => kj.dir === '전체' || kjDir(r) === kj.dir), sum = kjSums(base);
+  const stat = (name, v) => add(el('div','stat glass'), el('small','', name), el('b','', locked ? '🔒' : won(v)));
+  const stats = add(el('div','stats'), stat('받은 것', sum.get), stat('준 것', sum.give), stat('받은 것 − 준 것', sum.get - sum.give));
+  const out = [chips(['전체', KJ_GET, KJ_GIVE], kj.dir, v => { kj.dir = v; render(); }), stats];
+  if (locked) out.push(btn('', '🔒 금액 풀기', () => openUnlock()));
+  if (kj.person === null) {
+    const people = new Map();
+    for (const r of all) { const k = r.who || ''; const p = people.get(k) || {n:0, give:0, get:0, last:''}; p.n++; if (kjDir(r) === KJ_GET) p.get += r.amount; else p.give += r.amount; if (r.date > p.last) p.last = r.date; people.set(k, p); }
+    const rows = [...people].sort((a, b) => b[1].last.localeCompare(a[1].last)).map(([name, p]) => {
+      const b = btn('row', undefined, () => { kj.person = name; render(); scrollTo({top:0}); }), t = el('span','', name || '(이름 없음)');
+      add(b, el('time','', `${p.n}건`), t, el('span','amt', locked ? '🔒' : `받 ${won(p.get)} · 준 ${won(p.give)}`)); return b;
+    });
+    out.push(panel('사람별', [], ...(rows.length ? rows : [el('div','empty','아직 경조사 기록이 없어요. 오른쪽 아래 + 경조사 로 적어 보세요.')])));
+  } else out.push(panel(kj.person || '(이름 없음)', [btn('', '← 전체 사람', () => { kj.person = null; render(); })], ...(list.length ? [] : [el('div','empty','이 사람과 주고받은 기록이 없어요.')])));
+  out.push(panel('내역', [], ...(list.length ? byDate(list).map(kjRow) : [el('div','empty','기록이 없어요.')])));
+  return out;
+}
+let kjEdit = null, kjId = '';
+function openKj(r){
+  if (lockedCat(KJ) && !token) return openUnlock(() => openKj(r ? records.find(x => x.id === r.id) : null));
+  kjEdit = r || null; kjId = r ? r.id : uid();
+  $('kj-head').textContent = r ? '경조사 고치기' : '경조사 적기';
+  $('kj-date').value = r?.date || TODAY; $('kj-dir').value = r ? kjDir(r) : KJ_GET;
+  $('kj-who').value = r?.who || (kj.person || ''); $('kj-title').value = r?.title || '';
+  $('kj-amount').value = r?.amount ? r.amount.toLocaleString('ko-KR') : ''; $('kj-memo').value = r?.memo || '';
+  $('kj-names').replaceChildren(...[...new Set(kjAll().map(x => x.who).filter(Boolean))].map(n => new Option(n)));
+  $('kj-err').hidden = true; $('kj-save').disabled = false; $('kj-del').hidden = !r;
+  armDelete($('kj-del'), () => during($('kjdlg'), $('kj-del'), $('kj-err'), async () => {
+    await write('deleteRecord', r.id, r.updated, token); records = records.filter(x => x.id !== r.id); $('kjdlg').close(); render(); toast('삭제했어요. 시트의 휴지통 칸에 남아요.');
+  }));
+  $('kjdlg').showModal();
+}
+$('kjform').onsubmit = ev => {
+  ev.preventDefault();
+  const bad = (id, text) => { $('kj-err').textContent = text; $('kj-err').hidden = false; $(id).focus(); };
+  const amount = parseWon($('kj-amount').value); if (Number.isNaN(amount)) return bad('kj-amount', '숫자는 10만 이나 100,000 처럼 적어 주세요.');
+  const who = $('kj-who').value.trim(), title = $('kj-title').value.trim();
+  if (!who) return bad('kj-who', '이름을 적어 주세요.'); if (!title) return bad('kj-title', '어떤 일인지 적어 주세요.');
+  const item = {...(kjEdit || {}), id: kjId, cat: KJ, date: $('kj-date').value, type: $('kj-dir').value, who, title, amount, memo: $('kj-memo').value.trim()};
+  const base = kjEdit?.updated || 0;
+  during($('kjdlg'), $('kj-save'), $('kj-err'), async () => {
+    const saved = await write('saveRecord', {...item, photos: item.photos || []}, base, token);
+    records = put(records, saved); $('kjdlg').close(); render(); toast('저장했어요.');
+  });
+};
+const NAV = [['home','⌂','홈'], ['list','▤','기록'], ['gyeong','✉','경조사'], ['diary','✎','일기'], ['anni','♥','기념일'], ['set','⚙','설정']];
 function go(name){ tab = name; words = ''; $('q').value = ''; if (name === 'set') enterSettings(); render(); scrollTo({top:0}); }
 function render(){
   quick.keep();
   drawState();
   const setting = ready && tab === 'set' && !words;
   $('add').hidden = !ready || setting; $('setbox').hidden = !setting; $('view').hidden = setting;
-  $('add').textContent = tab === 'diary' && !words ? '+ 일기' : '+ 기록';
+  $('add').textContent = tab === 'diary' && !words ? '+ 일기' : tab === 'gyeong' && !words ? '+ 경조사' : '+ 기록';
   $('nav').replaceChildren(...NAV.map(([key, icon, name]) => { const b = btn('', undefined, () => go(key)), i = el('i','', icon); i.setAttribute('aria-hidden','true'); add(b, i, name); if (key === tab && !words) b.setAttribute('aria-current','page'); return b; }));
   if (!ready) return $('view').replaceChildren();
   if (setting) { $('view').replaceChildren(); drawHomeSettings(); drawCats(); return drawSettings(); }
@@ -1411,7 +1473,7 @@ for (const d of document.querySelectorAll('dialog')) {
   // 뒤로 가기 등으로 억지로 닫혀도 저장은 계속되므로 다시 열어 둠
   d.addEventListener('close', () => { if (d.dataset.busy && !d.open) setTimeout(() => { if (d.dataset.busy && !d.open) d.showModal(); }); });
 }
-$('add').onclick = () => tab === 'diary' && !words ? openDiary(null, diaryDate()) : openRecord(null, null, tab === 'anni' && !words ? picked : null);
+$('add').onclick = () => tab === 'diary' && !words ? openDiary(null, diaryDate()) : tab === 'gyeong' && !words ? openKj(null) : openRecord(null, null, tab === 'anni' && !words ? picked : null);
 $('q').oninput = () => { words = $('q').value.trim(); render(); };
 // 다른 기기에서 바꾼 내용을 가져오기: 화면으로 돌아왔을 때 1분이 지났으면 새로 불러옴
 document.addEventListener('visibilitychange', () => {
@@ -1423,8 +1485,8 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ---- 우주 배경과 시계 (업무 대시보드와 같은 시각별 색)
-const sky = [[0,'#020308','#cfe0ff','#8fb4ff','#6f9cff'],[5.5,'#070614','#c3a8ff','#ff9ec4','#c07cff'],[8,'#040a14','#8fe0ff','#a8c4ff','#55c4ff'],
-  [12,'#050c1c','#9cc8ff','#7ee6ff','#5aa8ff'],[15.5,'#04070f','#74f0d0','#8aa8ff','#4fe0c4'],[18,'#0b0612','#ffc2a1','#ff94b8','#ff8f7a'],[20.5,'#04050d','#a99bff','#6fd3ff','#8f7bff']];
+const sky = [[0,'#05080f','#7fc4ff','#ffc24d','#ffc24d'],[5.5,'#05080f','#ff9d6b','#6fb8ff','#6fb8ff'],[8,'#05080f','#ffd65c','#58c8ff','#58c8ff'],
+  [12,'#05080f','#63e2ff','#ffc24d','#ffc24d'],[15.5,'#05080f','#ffc24d','#58c8ff','#58c8ff'],[18,'#05080f','#ff7d47','#ffd06a','#ffd06a'],[20.5,'#05080f','#ffa63d','#58c8ff','#58c8ff']];
 function tick(){
   const d = new Date();
   $('time').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`;

@@ -14,8 +14,8 @@
 /* 업무 대시보드와 같은 우주 느낌(어두운 한 가지 모습). 맨 위 알림 → 폰은 아래 단추, 갤탭은 왼쪽 탭 */
 :root{
   color-scheme:dark;
-  --bg:#04050d; --ink:#f8f9ff; --ink2:#e0e5f8; --muted:#a7b0d3; --solid:#0b0f26;
-  --panel:rgba(13,16,36,.66); --line:rgba(180,192,255,.18); --line2:rgba(180,192,255,.4); --hover:rgba(150,165,255,.1);
+  --bg:#05080f; --ink:#eef6ff; --ink2:#dbe8f8; --muted:#a3b6d3; --solid:#0a1322; --field:#060b15;
+  --panel:rgba(10,19,34,.9); --line:rgba(90,190,255,.22); --line2:rgba(90,190,255,.45); --hover:rgba(90,190,255,.10);
   --a:#a99bff; --b:#6fd3ff; --ok:#7fe3c0; --warn:#ffd08a; --love:#ff9cc0; --planet:#8f7bff;
   --neb1:rgba(112,72,232,.34); --neb2:rgba(36,128,210,.24); --neb3:rgba(190,70,170,.16);
   --k-money:#ffd08a; --k-car:#6fd3ff; --k-memo:#c0b4ff; --k-diary:#7fe3c0;
@@ -23,8 +23,8 @@
   --num:"Bahnschrift","Segoe UI Variable Display","Segoe UI",var(--font);
 }
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--font);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:14px 160px;-webkit-font-smoothing:antialiased}
-.sky{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+body{background:radial-gradient(circle at 50% 45%,transparent 260px,rgba(88,200,255,.10) 262px,transparent 264px,transparent 380px,rgba(88,200,255,.08) 382px,transparent 384px,transparent 520px,color-mix(in srgb,var(--a) 7%,transparent) 522px,transparent 524px),radial-gradient(circle at 50% 45%,#0b1a30,#05080f 70%) fixed;color:var(--ink);font:15px/1.55 var(--font);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:14px 160px;-webkit-font-smoothing:antialiased}
+.sky{display:none}
 .sky::before{content:"";position:absolute;inset:-10%;background:
   radial-gradient(46% 38% at 16% 18%,var(--neb1),transparent 70%),radial-gradient(40% 46% at 84% 30%,var(--neb2),transparent 70%),
   radial-gradient(34% 28% at 58% 4%,var(--neb3),transparent 70%),radial-gradient(52% 30% at 42% 74%,var(--neb2),transparent 72%)}
@@ -49,7 +49,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .search{width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:99px;padding:9px 16px}
 .note{font-size:12.5px;color:var(--muted);margin:0}
 .shell{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
-.glass{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:6px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.glass{position:relative;box-shadow:inset 0 0 26px rgba(88,200,255,.09);background:var(--panel);border:1px solid var(--line);border-radius:6px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .glass::before,.glass::after{content:"";position:absolute;width:16px;height:16px;border:0 solid var(--a);pointer-events:none;filter:drop-shadow(0 0 4px var(--a))}
 .glass::before{left:-1px;top:-1px;border-width:1px 0 0 1px;border-top-left-radius:6px}
 .glass::after{right:-1px;bottom:-1px;border-width:0 1px 1px 0;border-bottom-right-radius:6px}
@@ -120,7 +120,7 @@ dialog{width:min(540px,calc(100vw - 24px));max-height:90vh;overflow:auto;backgro
 dialog::backdrop{background:rgba(0,0,0,.66)}
 form{display:flex;flex-direction:column;gap:10px;margin:0}
 label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--muted);min-width:0}
-label input,label select,label textarea{width:100%;background:#070a1a;border:1px solid var(--line2);border-radius:6px;padding:8px 10px;color:var(--ink);font-size:15px}
+label input,label select,label textarea{width:100%;background:var(--field);border:1px solid var(--line2);border-radius:6px;padding:8px 10px;color:var(--ink);font-size:15px}
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
 .check{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:15px}
 .check input{width:20px;height:20px}
@@ -144,7 +144,7 @@ label input,label select,label textarea{width:100%;background:#070a1a;border:1px
 }
 /* 아카이브 목록과 한 줄 입력 */
 .quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex-direction:row}
-.quick select,.quick input{width:100%;min-width:0;background:#070a1a;border:1px solid var(--line2);border-radius:6px;padding:8px 10px;color:var(--ink);font-size:15px}
+.quick select,.quick input{width:100%;min-width:0;background:var(--field);border:1px solid var(--line2);border-radius:6px;padding:8px 10px;color:var(--ink);font-size:15px}
 .quick input:disabled{opacity:.4}
 .quick #k-title,.quick .err{grid-column:1/-1}
 .pad{padding:14px 16px}
@@ -221,7 +221,7 @@ dialog textarea{resize:vertical}
 #d-addplace{align-self:flex-start}
 .dchips .dplace{border-radius:16px;padding:5px 14px;gap:0 7px}
 .filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.filters select,.pager select{background:#070a1a;border:1px solid var(--line2);border-radius:99px;padding:4px 10px;min-height:32px;font-size:13px;color:var(--ink)}
+.filters select,.pager select{background:var(--field);border:1px solid var(--line2);border-radius:99px;padding:4px 10px;min-height:32px;font-size:13px;color:var(--ink)}
 .filters button{min-height:32px;padding:2px 12px;font-size:13px}
 .pager{display:flex;gap:8px;justify-content:center;align-items:center}
 .pager select{font-size:15px;min-height:38px}
@@ -382,6 +382,24 @@ body{padding-bottom:env(safe-area-inset-bottom)}
     <div class="photos" id="f-thumbs"></div>
     <p class="err" id="r-err" role="alert" hidden></p>
     <div class="acts"><button type="button" class="danger left" id="r-del">삭제</button><button type="button" data-close>닫기</button><button class="primary" id="r-save">저장</button></div>
+  </form>
+</dialog>
+
+<dialog id="kjdlg">
+  <form id="kjform">
+    <h2 id="kj-head"></h2>
+    <div class="fields">
+      <label>날짜<input type="date" id="kj-date" required></label>
+      <label>구분<select id="kj-dir"><option>받은 것</option><option>준 것</option></select></label>
+    </div>
+    <label>이름<input id="kj-who" maxlength="40" list="kj-names" autocomplete="off" required></label>
+    <datalist id="kj-names"></datalist>
+    <label>어떤 일<input id="kj-title" maxlength="100" list="kj-kinds" autocomplete="off" required placeholder="예: 결혼식"></label>
+    <datalist id="kj-kinds"><option value="결혼식"><option value="부고"><option value="돌잔치"><option value="출산"><option value="집들이"><option value="개업"><option value="기타"></datalist>
+    <label>금액<input id="kj-amount" placeholder="예: 10만"></label>
+    <label>메모<textarea id="kj-memo" rows="2" maxlength="1000"></textarea></label>
+    <p class="err" id="kj-err" role="alert" hidden></p>
+    <div class="acts"><button type="button" class="danger left" id="kj-del">삭제</button><button type="button" data-close>닫기</button><button class="primary" id="kj-save">저장</button></div>
   </form>
 </dialog>
 
