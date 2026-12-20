@@ -1028,6 +1028,7 @@ function kjView(){
   const stat = (name, v) => add(el('div','stat glass'), el('small','', name), el('b','', locked ? '🔒' : won(v)));
   const stats = add(el('div','stats'), stat('받은 것', sum.get), stat('준 것', sum.give), stat('받은 것 − 준 것', sum.get - sum.give));
   const out = [chips(['전체', KJ_GET, KJ_GIVE], kj.dir, v => { kj.dir = v; render(); }), stats];
+  out.push(btn('', '여러 건 붙여 넣기', () => openKjb()));
   if (locked) out.push(btn('', '🔒 금액 풀기', () => openUnlock()));
   if (kj.person === null) {
     const people = new Map();
@@ -1067,6 +1068,59 @@ $('kjform').onsubmit = ev => {
   during($('kjdlg'), $('kj-save'), $('kj-err'), async () => {
     const saved = await write('saveRecord', {...item, photos: item.photos || []}, base, token);
     records = put(records, saved); $('kjdlg').close(); render(); toast('저장했어요.');
+  });
+};
+// ---- 경조사 여러 건 붙여 넣기 (스프레드시트에서 복사한 줄). 같은 내용은 같은 번호가 되어 다시 해도 겹쳐 쌓이지 않음
+function kjbParse(){
+  const rows = [], bad = [], seen = new Map();
+  $('kjb-text').value.split(/\r?\n/).forEach((line, n) => {
+    if (!line.trim()) return;
+    let who, amountText, memo = '';
+    const cols = line.split('\t').map(x => x.trim());
+    if (cols.length >= 2) [who, amountText, memo = ''] = cols;
+    else { const m = line.trim().match(/^(.+?)\s+([\d,]+(?:원)?)\s*(.*)$/); if (m) [, who, amountText, memo] = m; }
+    const amount = who && amountText !== undefined ? parseWon(amountText) : NaN;
+    if (!who || Number.isNaN(amount) || !amount) return bad.push(n + 1);
+    rows.push({who: who.slice(0, 40), amount, memo: memo.trim()});
+  });
+  const date = $('kjb-date').value, dir = $('kjb-dir').value, title = $('kjb-title').value.trim(), prefix = $('kjb-prefix').value.trim();
+  for (const r of rows) {
+    r.memo = [prefix, r.memo].filter(Boolean).join(' · ').slice(0, 1000);
+    const key = [date, dir, title, r.who, r.amount, r.memo].join('|'), k = (seen.get(key) || 0) + 1; seen.set(key, k);
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (const c of key + '|' + k) { const x = c.charCodeAt(0); h1 = Math.imul(h1 ^ x, 2654435761); h2 = Math.imul(h2 ^ x, 1597334677); }
+    r.id = 'kjb-' + (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+    Object.assign(r, {date, type: dir, title});
+  }
+  return {rows, bad};
+}
+function kjbShow(){
+  const {rows, bad} = kjbParse(), total = rows.reduce((a, r) => a + r.amount, 0);
+  $('kjb-sum').textContent = rows.length || bad.length ? `${rows.length}건 · 합계 ${won(total)}${bad.length ? ` · 읽지 못한 줄 ${bad.length}개 (${bad.slice(0, 8).join(', ')}번째 줄)` : ''}` : '붙여 넣으면 건수와 합계를 보여 드려요.';
+  return {rows, bad};
+}
+function openKjb(){
+  if (lockedCat(KJ) && !token) return openUnlock(() => openKjb());
+  $('kjb-date').value = TODAY; $('kjb-dir').value = KJ_GET; $('kjb-title').value = ''; $('kjb-prefix').value = ''; $('kjb-text').value = '';
+  $('kjb-err').hidden = true; $('kjb-save').disabled = false; kjbShow(); $('kjbdlg').showModal();
+}
+for (const id of ['kjb-date', 'kjb-dir', 'kjb-title', 'kjb-prefix', 'kjb-text']) $(id).oninput = kjbShow;
+$('kjbform').onsubmit = ev => {
+  ev.preventDefault();
+  const {rows, bad} = kjbShow(), err = text => { $('kjb-err').textContent = text; $('kjb-err').hidden = false; };
+  if (!$('kjb-title').value.trim()) return err('어떤 일인지 적어 주세요.');
+  if (!rows.length) return err('저장할 줄이 없어요.');
+  if (bad.length && !confirm(`읽지 못한 줄 ${bad.length}개는 빼고 ${rows.length}건만 저장할까요?`)) return;
+  const save = $('kjb-save');
+  during($('kjbdlg'), save, $('kjb-err'), async () => {
+    let done = 0;
+    try {
+      for (const r of rows) {
+        save.textContent = `저장 중 ${done}/${rows.length}`;
+        const saved = await write('saveRecord', {id: r.id, cat: KJ, date: r.date, type: r.type, who: r.who, title: r.title, amount: r.amount, memo: r.memo, photos: []}, 0, token);
+        records = put(records, saved); done++;
+      }
+    } catch (e) { render(); throw new Error(`${done}건까지 저장했어요. ${e.message} 같은 내용으로 다시 저장하면 이어서 해요.`); }
+    $('kjbdlg').close(); render(); toast(`${done}건 저장했어요.`);
   });
 };
 const NAV = [['home','⌂','홈'], ['list','▤','기록'], ['gyeong','✉','경조사'], ['diary','✎','일기'], ['anni','♥','기념일'], ['set','⚙','설정']];

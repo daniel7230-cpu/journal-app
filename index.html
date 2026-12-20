@@ -403,6 +403,22 @@ body{padding-bottom:env(safe-area-inset-bottom)}
   </form>
 </dialog>
 
+<dialog id="kjbdlg">
+  <form id="kjbform">
+    <h2>경조사 여러 건 붙여 넣기</h2>
+    <div class="fields">
+      <label>날짜<input type="date" id="kjb-date" required></label>
+      <label>구분<select id="kjb-dir"><option>받은 것</option><option>준 것</option></select></label>
+    </div>
+    <label>어떤 일<input id="kjb-title" maxlength="100" required placeholder="예: 결혼식"></label>
+    <label>메모 앞에 붙일 말 (선택)<input id="kjb-prefix" maxlength="30" placeholder="예: 나연 측"></label>
+    <label>한 줄에 한 사람: 이름, 금액, 메모(선택)를 탭으로 구분<textarea id="kjb-text" rows="7" placeholder="김철수&#9;100,000&#9;회사 · 불참"></textarea></label>
+    <p class="note" id="kjb-sum">붙여 넣으면 건수와 합계를 보여 드려요.</p>
+    <p class="err" id="kjb-err" role="alert" hidden></p>
+    <div class="acts"><button type="button" data-close>닫기</button><button class="primary" id="kjb-save">저장</button></div>
+  </form>
+</dialog>
+
 <dialog id="ddlg">
   <form id="dform">
     <h2 id="dhead"></h2>
