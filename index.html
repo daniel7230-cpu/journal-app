@@ -156,6 +156,10 @@ label input,label select,label textarea{width:100%;background:var(--field);borde
 .year summary b{font:400 20px var(--num);letter-spacing:.06em}
 .arch{display:grid;grid-template-columns:46px auto minmax(0,1fr);grid-template-areas:"d t a" "d x x";column-gap:8px;row-gap:2px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;padding:8px 4px;color:var(--ink)}
 .arch:hover{background:var(--hover)}
+.kjgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;padding:8px}
+.kjgrid .arch,.kjgrid .arch:hover{grid-template-columns:46px auto minmax(0,1fr);grid-template-areas:"d t a" "d x x";border:1px solid var(--line);border-radius:8px}
+.kjgrid .arch:hover{background:var(--hover)}
+button.stat{cursor:pointer;font:inherit;color:inherit;width:100%}
 .arch time{grid-area:d;align-self:start;font:300 15px var(--num);color:var(--b);font-variant-numeric:tabular-nums}
 .arch .tag{grid-area:t;justify-self:start;margin:0}
 .arch .amt{grid-area:a;justify-self:end;font-size:14px}

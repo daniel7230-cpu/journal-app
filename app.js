@@ -1026,7 +1026,7 @@ const kjNy = r => (r.memo || '').startsWith(KJ_NY);
 function kjView(){
   if (!cats.some(c => c.name === KJ)) return [panel('경조사', [], el('div','empty', `설정의 분류에 '${KJ}'(돈 분류)를 먼저 만들어 주세요. 이름이 같아야 이 화면에 모여요.`))];
   const all = kjAll(), locked = all.some(r => r.hidden);
-  const stat = (name, v) => add(el('div','stat glass'), el('small','', name), el('b','', locked ? '🔒' : v));
+  const stat = (name, v, go) => { const e = el(go ? 'button' : 'div', 'stat glass'); if (go) { e.type = 'button'; e.onclick = go; } return add(e, el('small','', name), el('b','', locked ? '🔒' : v)); };
   const out = [], box = el('div'), q = el('input', 'search'), stBox = el('div');
   q.type = 'search'; q.placeholder = '이름·내용·메모 찾기'; q.value = kj.q || ''; q.setAttribute('aria-label', '경조사 검색');
   const draw = () => {
@@ -1035,9 +1035,9 @@ function kjView(){
     const mine = all.filter(r => !kjNy(r) && dirOk(r) && hit(r)), ny = all.filter(r => kjNy(r) && dirOk(r) && hit(r));
     const shown = w ? [...mine, ...ny] : mine, fs = kjSums(shown);
     stBox.replaceChildren(kj.dir === '전체'
-      ? add(el('div','stats'), stat('받은 것', won(fs.get)), stat('준 것', won(fs.give)), stat('받은 것 − 준 것', won(fs.get - fs.give)))
-      : add(el('div','stats'), stat(kj.dir + ' 합계', won(kj.dir === KJ_GET ? fs.get : fs.give)), stat('건수', shown.length + '건')));
-    const parts = [panel(w ? '검색 결과' : '내역', [el('span','', `${shown.length}건`)], ...(shown.length ? byDate(shown).map(kjRow) : [el('div','empty', w ? '찾는 기록이 없어요.' : all.length ? '기록이 없어요.' : '아직 경조사 기록이 없어요. 오른쪽 아래 + 경조사 로 적어 보세요.')]))];
+      ? add(el('div','stats'), stat('받은 것', won(fs.get), () => { kj.dir = KJ_GET; render(); }), stat('준 것', won(fs.give), () => { kj.dir = KJ_GIVE; render(); }))
+      : add(el('div','stats'), stat(kj.dir + ' 합계 (누르면 전체)', won(kj.dir === KJ_GET ? fs.get : fs.give), () => { kj.dir = '전체'; render(); }), stat('건수', shown.length + '건')));
+    const parts = [panel(w ? '검색 결과' : '내역', [el('span','', `${shown.length}건`)], ...(shown.length ? [add(el('div','kjgrid'), ...byDate(shown).map(kjRow))] : [el('div','empty', w ? '찾는 기록이 없어요.' : all.length ? '기록이 없어요.' : '아직 경조사 기록이 없어요. 오른쪽 아래 + 경조사 로 적어 보세요.')]))];
     if (!w && mine.length) {
       const pm = new Map();
       for (const r of mine) { const k = r.who || ''; const p = pm.get(k) || {n:0, get:0, give:0}; p.n++; if (kjDir(r) === KJ_GET) p.get += r.amount; else p.give += r.amount; pm.set(k, p); }
@@ -1052,7 +1052,7 @@ function kjView(){
     if (!w && ny.length) {
       const ns = kjSums(ny), d = el('details', 'glass'), sm = el('summary', '', `${KJ_NY} · ${ny.length}건 · ${locked ? '🔒' : won(ns.get + ns.give)} (눌러서 펼치기)`);
       sm.style.cssText = 'cursor:pointer;padding:14px 16px;font-weight:700';
-      add(d, sm, ...byDate(ny).map(kjRow)); parts.push(d);
+      add(d, sm, add(el('div','kjgrid'), ...byDate(ny).map(kjRow))); parts.push(d);
     }
     box.replaceChildren(...parts);
   };
