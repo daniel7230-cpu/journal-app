@@ -1050,8 +1050,8 @@ function kjView(){
       ? add(el('div','stats'), stat('받은 것', won(fs.get), () => { kj.dir = KJ_GET; render(); }), stat('준 것', won(fs.give), () => { kj.dir = KJ_GIVE; render(); }))
       : add(el('div','stats'), stat(kj.dir + ' 합계 (누르면 전체)', won(kj.dir === KJ_GET ? fs.get : fs.give), () => { kj.dir = '전체'; render(); }), stat('건수', shown.length + '건')));
     const one = w && shown.length && shown.every(r => (r.who || '') === (shown[0].who || '')) ? (shown[0].who || '') : null;
-    const rowOf = r => { const b = kjRow(r); b.onclick = () => { if (!w && r.who) { kj.q = r.who; q.value = r.who; draw(); scrollTo({top:0}); } else openKj(r); }; return b; };
-    const clear = btn('', '← 전체 보기', () => { kj.q = ''; q.value = ''; draw(); });
+    const rowOf = r => { const b = kjRow(r); b.onclick = () => { if (!w && r.who) { kj.q = r.who; q.value = r.who; try { history.pushState({kj:1}, ''); } catch (e) {} draw(); scrollTo({top:0}); } else openKj(r); }; return b; };
+    const clear = btn('', '← 전체 보기', () => { if (history.state && history.state.kj) return history.back(); kj.q = ''; q.value = ''; draw(); });
     const sub = kjSums(shown), title = one ? `${one} 님의 기록` : w ? '검색 결과' : '내역';
     const parts = [panel(title, [el('span','', `${shown.length}건${one && !locked ? ' · 받 ' + won(sub.get) + ' · 준 ' + won(sub.give) : ''}`), ...(w ? [clear] : [])], ...(shown.length ? [add(el('div','kjgrid'), ...byDate(shown).map(rowOf))] : [el('div','empty', w ? '찾는 기록이 없어요.' : all.length ? '기록이 없어요.' : '아직 경조사 기록이 없어요. 오른쪽 아래 + 경조사 로 적어 보세요.')]))];
     if (!w && ny.length) {
@@ -1068,6 +1068,7 @@ function kjView(){
   draw(); out.push(box);
   return out;
 }
+addEventListener('popstate', () => { if (tab === 'gyeong' && kj.q) { kj.q = ''; render(); } });
 let kjEdit = null, kjId = '';
 function openKj(r){
   if (lockedCat(KJ) && !token) return openUnlock(() => openKj(r ? records.find(x => x.id === r.id) : null));
