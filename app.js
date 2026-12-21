@@ -1127,7 +1127,7 @@ $('kjform').onsubmit = ev => {
   const item = {...(kjEdit || {}), id: kjId, cat: KJ, date: $('kj-date').value, type: $('kj-dir').value, who, title, amount, memo: $('kj-memo').value.trim()};
   const base = kjEdit?.updated || 0;
   const send = {...item, photos: item.photos || []};
-  if (!lockedCat(KJ)) {
+  {
     const prev = records.find(x => x.id === send.id);
     records = put(records, {...send, updated: base}); $('kjdlg').close(); render(); toast('저장하고 있어요…');
     return behind(send.id, base, b => write('saveRecord', send, b, token), (saved, more) => { records = settle(records, saved, more); render(); toast('저장했어요.'); },
@@ -1503,8 +1503,8 @@ $('rform').onsubmit = ev => {
   if (g === 'car') item.shop = $('f-shop').value.trim();
   if (g === 'memo') item.who = $('f-who').value.trim();
   const base = editing?.updated || 0;
-  if (photos.every(p => typeof p === 'string') && !lockedCat(cat)) {
-    // 새 사진이 없고 잠그는 분류가 아니면 화면은 바로 넘기고 저장은 뒤에서
+  if (photos.every(p => typeof p === 'string')) {
+    // 새 사진이 없으면(잠그는 분류도) 화면은 바로 넘기고 저장은 뒤에서(대기열은 기기에 남기지 않음)
     const send = {...item, photos: photos.slice()}, prev = records.find(x => x.id === send.id);
     records = put(records, {...send, updated: base}); opened[send.date.slice(0,4)] = true; $('rdlg').close(); render(); toast('저장하고 있어요…');
     return behind(send.id, base, b => write('saveRecord', send, b, token), (saved, more) => { records = settle(records, saved, more); render(); toast('저장했어요.'); },
@@ -1850,7 +1850,6 @@ $('q').oninput = () => { words = $('q').value.trim(); render(); };
 // 다른 기기에서 바꾼 내용을 가져오기: 화면으로 돌아왔을 때 1분이 지났으면 새로 불러옴
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (token && hiddenAt && Date.now() - hiddenAt > 120000) lockNow();
   const was = TODAY; setToday(); tick();
   if (was !== TODAY) { if (picked === was) picked = TODAY; render(); }
   if (Date.now() - loadedAt > 60000 && !saving && !document.querySelector('dialog[open]') && quick.may()) load();
@@ -1883,5 +1882,5 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 makeStars(); draw(0); tick(); render(); quick.start();
 setInterval(() => { if (!still.matches && !document.hidden) draw(performance.now()); }, 140);
 setInterval(tick, 15000);
-setInterval(() => { if (token && Date.now() - unlockedAt > 1750000) lockNow(); }, 20000);
+// 한 번 풀면 이 화면(로그인)을 닫거나 새로 고치기 전까지 유지. '다시 잠그기'로만 잠김
 addEventListener('resize', () => { makeStars(); draw(performance.now()); });
