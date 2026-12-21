@@ -66,6 +66,28 @@ async function write(name, ...args){
   finally { saving--; }
 }
 const put = (list, item) => list.some(x => x.id === item.id) ? list.map(x => x.id === item.id ? item : x) : [...list, item];
+// 화면은 먼저 넘기고 저장은 뒤에서 순서대로 하나씩 보냄. 같은 항목을 연달아 고치면 앞 저장이 알려 준 수정 시각을 이어서 씀. 실패하면 알리고 새로 불러옴
+let tail = Promise.resolve(), queued = 0;
+const pend = new Map(), vers = new Map();
+function enqueue(id, base, run){
+  queued++; pend.set(id, (pend.get(id) || 0) + 1);
+  const job = tail.then(async () => {
+    try {
+      const res = await run(vers.has(id) ? vers.get(id) : base);
+      if (res && res.updated) vers.set(id, res.updated);
+      return {res, more: pend.get(id) > 1};
+    } finally { queued--; if (pend.get(id) > 1) pend.set(id, pend.get(id) - 1); else { pend.delete(id); vers.delete(id); } }
+  });
+  tail = job.catch(() => {});
+  return job;
+}
+// fail: 저장이 안 됐을 때 화면을 되돌리고 입력창을 다시 열어 적은 내용을 살림
+function behind(id, base, run, done, fail){
+  enqueue(id, base, run).then(({res, more}) => done(res, more), e => { toast('저장하지 못했어요: ' + e.message); load(); if (fail) fail(e.message); });
+}
+const showErr = (id, text) => { $(id).textContent = text; $(id).hidden = false; };
+const settle = (list, saved, more) => more ? list.map(x => x.id === saved.id ? {...x, updated: saved.updated} : x) : put(list, saved);
+addEventListener('beforeunload', ev => { if (queued) { ev.preventDefault(); ev.returnValue = ''; } });
 async function load(){
   if (loading) return;
   loading = true; loadError = ''; drawState(); loadPlans();
@@ -74,7 +96,7 @@ async function load(){
   try {
     const data = await call('loadData', token);
     // 불러오는 사이에 저장한 것이 있으면 이 응답은 낡았으므로 다시 불러옴
-    if (before !== changes || saving) again = true;
+    if (before !== changes || saving || queued) again = true;
     else {
       apply(data);
     }
@@ -796,7 +818,7 @@ async function toggleBook(r){
   if (marking.has(r.id)) return;
   marking.add(r.id); render();
   try {
-    const {hidden, ...item} = r, saved = await write('saveRecord', {...item, book: !r.book}, r.updated, token);
+    const {hidden, ...item} = r, {res: saved} = await enqueue(r.id, r.updated, b => write('saveRecord', {...item, book: !r.book}, b, token));
     records = put(records, saved); toast(saved.book ? '책자에 담았어요.' : '책자에서 뺐어요.');
   } catch (e) { toast(e.message); }
   marking.delete(r.id); render();
@@ -1080,9 +1102,8 @@ function openKj(r){
   $('kj-amount').value = r?.amount ? r.amount.toLocaleString('ko-KR') : ''; $('kj-memo').value = r?.memo || '';
   $('kj-names').replaceChildren(...[...new Set(kjAll().map(x => x.who).filter(Boolean))].map(n => new Option(n)));
   $('kj-err').hidden = true; $('kj-save').disabled = false; $('kj-del').hidden = !r;
-  armDelete($('kj-del'), () => during($('kjdlg'), $('kj-del'), $('kj-err'), async () => {
-    await write('deleteRecord', r.id, r.updated, token); records = records.filter(x => x.id !== r.id); $('kjdlg').close(); render(); toast('삭제했어요. 시트의 휴지통 칸에 남아요.');
-  }));
+  armDelete($('kj-del'), () => { records = records.filter(x => x.id !== r.id); $('kjdlg').close(); render(); toast('삭제하고 있어요…');
+    behind(r.id, r.updated, b => write('deleteRecord', r.id, b, token), () => { records = records.filter(x => x.id !== r.id); render(); toast('삭제했어요. 시트의 휴지통 칸에 남아요.'); }); });
   $('kjdlg').showModal();
 }
 $('kjform').onsubmit = ev => {
@@ -1093,8 +1114,15 @@ $('kjform').onsubmit = ev => {
   if (!who) return bad('kj-who', '이름을 적어 주세요.'); if (!title) return bad('kj-title', '어떤 일인지 적어 주세요.');
   const item = {...(kjEdit || {}), id: kjId, cat: KJ, date: $('kj-date').value, type: $('kj-dir').value, who, title, amount, memo: $('kj-memo').value.trim()};
   const base = kjEdit?.updated || 0;
+  const send = {...item, photos: item.photos || []};
+  if (!lockedCat(KJ)) {
+    const prev = records.find(x => x.id === send.id);
+    records = put(records, {...send, updated: base}); $('kjdlg').close(); render(); toast('저장하고 있어요…');
+    return behind(send.id, base, b => write('saveRecord', send, b, token), (saved, more) => { records = settle(records, saved, more); render(); toast('저장했어요.'); },
+      msg => { records = prev ? put(records, prev) : records.filter(x => x.id !== send.id); render(); openKj({...send, updated: base}); if (!base) { $('kj-head').textContent = '경조사 적기'; $('kj-del').hidden = true; } showErr('kj-err', msg); });
+  }
   during($('kjdlg'), $('kj-save'), $('kj-err'), async () => {
-    const saved = await write('saveRecord', {...item, photos: item.photos || []}, base, token);
+    const saved = await write('saveRecord', send, base, token);
     records = put(records, saved); $('kjdlg').close(); render(); toast('저장했어요.');
   });
 };
@@ -1225,7 +1253,7 @@ function tripPack(t){
     const c = el('input'); c.type = 'checkbox'; c.checked = p.done; c.id = `tp-pack-${i}`;
     c.onchange = async () => {
       c.disabled = true;
-      try { const saved = await write('saveTrip', {...t, packing: t.packing.map((x, j) => j === i ? {...x, done: c.checked} : x)}, t.updated); trips = put(trips, saved); render(); }
+      try { const {res: saved} = await enqueue(t.id, t.updated, b => write('saveTrip', {...t, packing: t.packing.map((x, j) => j === i ? {...x, done: c.checked} : x)}, b)); trips = put(trips, saved); render(); }
       catch (e) { toast(e.message); render(); }
     };
     box.append(add(el('label','check'), c, p.t));
@@ -1233,7 +1261,7 @@ function tripPack(t){
   return panel(`준비물 ${done}/${t.packing.length}`, [], box);
 }
 async function tripToDiary(t){
-  try { if (t.status !== 'done') { const saved = await write('saveTrip', {...t, status:'done'}, t.updated); trips = put(trips, saved); t = saved; tr.chip = '다녀온 곳'; render(); } }
+  try { if (t.status !== 'done') { const {res: saved} = await enqueue(t.id, t.updated, b => write('saveTrip', {...t, status:'done'}, b)); trips = put(trips, saved); t = saved; tr.chip = '다녀온 곳'; render(); } }
   catch (e) { return toast(e.message); }
   const named = t.stops.filter(s => s.name), places = named.filter(s => ['see','eat','cafe','rest'].includes(s.kind)).map(s => s.name.slice(0, 40));
   const memo = t.stops.filter(s => s.name || s.note).map(s => [s.time, s.name || s.note, s.menu && `(${s.menu})`].filter(Boolean).join(' ')).join('\n');
@@ -1292,9 +1320,8 @@ function openTrip(t, more){
   tpStops = (t?.stops || []).map(s => ({...s, day: s.day || 1}));
   if (more || !t) tpStops.push({day: 1, time: '', kind: 'see', name: '', note: '', menu: '', cost: 0, booked: false, how: '', min: 0});
   $('tp-err').hidden = true; $('tp-del').hidden = !t;
-  armDelete($('tp-del'), () => during($('tpdlg'), $('tp-del'), $('tp-err'), async () => {
-    await write('deleteTrip', t.id, t.updated); trips = trips.filter(x => x.id !== t.id); tr.id = null; $('tpdlg').close(); render(); toast('삭제했어요. 시트의 휴지통 칸에 남아요.');
-  }));
+  armDelete($('tp-del'), () => { trips = trips.filter(x => x.id !== t.id); tr.id = null; $('tpdlg').close(); render(); toast('삭제하고 있어요…');
+    behind(t.id, t.updated, b => write('deleteTrip', t.id, b), () => { trips = trips.filter(x => x.id !== t.id); render(); toast('삭제했어요. 시트의 휴지통 칸에 남아요.'); }); });
   $('tp-date').onchange = $('tp-end').onchange = drawTpStops;
   $('tp-addstop').onclick = () => { tpStops.push({day: Math.min(tpStops.length ? tpStops[tpStops.length - 1].day || 1 : 1, tpDaysNow()), time: '', kind: 'see', name: '', note: '', menu: '', cost: 0, booked: false, how: '', min: 0}); drawTpStops(); $(`tp-name-${tpStops.length - 1}`).focus(); };
   $('tp-sort').onclick = () => { tpStops.sort((a, b) => ((a.day || 1) - (b.day || 1)) || (a.time || '99:99').localeCompare(b.time || '99:99')); drawTpStops(); };
@@ -1306,11 +1333,12 @@ function openTrip(t, more){
     const packing = $('tp-pack').value.split('\n').map(x => x.trim().slice(0, 40)).filter(Boolean).map(x => ({t: x, done: !!was.get(x)}));
     const item = {id: tpId, title, date: $('tp-date').value, end: $('tp-end').value, where: $('tp-where').value.trim(), who: $('tp-who').value.trim(), status: $('tp-status').value, memo: $('tp-memo').value.trim(),
       stops: tpStops.map(s => ({...s, day: Math.min(s.day || 1, days), cost: Number(s.cost) || 0, min: Number(s.min) || 0})), packing};
-    during($('tpdlg'), $('tp-save'), $('tp-err'), async () => {
-      const saved = await write('saveTrip', item, tpEdit?.updated || 0); trips = put(trips, saved);
-      tr.chip = TCHIPS.find(c => c[1] === saved.status)[0]; tab = 'trip'; tr.id = saved.id;
-      $('tpdlg').close(); try { history.pushState({tr:1}, ''); } catch (e) {} render(); scrollTo({top:0}); toast('저장했어요.');
-    });
+    const base = tpEdit?.updated || 0, prev = trips.find(x => x.id === item.id);
+    trips = put(trips, {...item, updated: base});
+    tr.chip = TCHIPS.find(c => c[1] === item.status)[0]; tab = 'trip'; tr.id = item.id;
+    $('tpdlg').close(); try { history.pushState({tr:1}, ''); } catch (e) {} render(); scrollTo({top:0}); toast('저장하고 있어요…');
+    behind(item.id, base, b => write('saveTrip', item, b), (saved, more) => { trips = settle(trips, saved, more); render(); toast('저장했어요.'); },
+      msg => { trips = prev ? put(trips, prev) : trips.filter(x => x.id !== item.id); tr.id = null; render(); openTrip({...item, updated: base}); if (!base) { $('tphead').textContent = '새 나들이 계획'; $('tp-del').hidden = true; } showErr('tp-err', msg); });
   };
   $('tpdlg').showModal();
 }
@@ -1391,9 +1419,8 @@ function openRecord(r, cat, date){
   for (const k of ['amount','km','tax','asset']) $('f-' + k).value = r?.[k] ? r[k].toLocaleString('ko-KR') : '';
   $('f-photo').value = ''; $('r-err').hidden = true; $('r-save').disabled = false;
   $('r-del').hidden = !r;
-  armDelete($('r-del'), () => during($('rdlg'), $('r-del'), $('r-err'), async () => {
-    await write('deleteRecord', r.id, r.updated, token); records = records.filter(x => x.id !== r.id); $('rdlg').close(); render(); toast('삭제했어요. 시트의 휴지통 칸에 남아요.');
-  }));
+  armDelete($('r-del'), () => { records = records.filter(x => x.id !== r.id); $('rdlg').close(); render(); toast('삭제하고 있어요…');
+    behind(r.id, r.updated, b => write('deleteRecord', r.id, b, token), () => { records = records.filter(x => x.id !== r.id); render(); toast('삭제했어요. 시트의 휴지통 칸에 남아요.'); }); });
   drawThumbs(); showFields(); $('rdlg').showModal();
 }
 // 사진 고르기 (기록·일기 입력창이 함께 씀)
@@ -1433,6 +1460,13 @@ $('rform').onsubmit = ev => {
   if (g === 'car') item.shop = $('f-shop').value.trim();
   if (g === 'memo') item.who = $('f-who').value.trim();
   const base = editing?.updated || 0;
+  if (photos.every(p => typeof p === 'string') && !lockedCat(cat)) {
+    // 새 사진이 없고 잠그는 분류가 아니면 화면은 바로 넘기고 저장은 뒤에서
+    const send = {...item, photos: photos.slice()}, prev = records.find(x => x.id === send.id);
+    records = put(records, {...send, updated: base}); opened[send.date.slice(0,4)] = true; $('rdlg').close(); render(); toast('저장하고 있어요…');
+    return behind(send.id, base, b => write('saveRecord', send, b, token), (saved, more) => { records = settle(records, saved, more); render(); toast('저장했어요.'); },
+      msg => { records = prev ? put(records, prev) : records.filter(x => x.id !== send.id); render(); openRecord({...send, updated: base}); if (!base) { $('rhead').textContent = '새 기록'; $('r-del').hidden = true; } showErr('r-err', msg); });
+  }
   during($('rdlg'), $('r-save'), $('r-err'), async () => {
     await uploadPhotos(photos, $('r-save'));
     const saved = await write('saveRecord', {...item, photos}, base, token);
@@ -1535,9 +1569,8 @@ function openDiary(r, date){
   $('d-note-text').textContent = note; $('d-note').hidden = !note;
   $('d-photo').value = ''; $('d-err').hidden = true; $('d-save').disabled = false; $('d-del').hidden = !r;
   fillDiary(values);
-  armDelete($('d-del'), () => during($('ddlg'), $('d-del'), $('d-err'), async () => {
-    await write('deleteRecord', r.id, r.updated, token); records = records.filter(x => x.id !== r.id); keepDraft(dKey, null); $('ddlg').close(); render(); toast('삭제했어요. 시트의 휴지통 칸에 남아요.');
-  }));
+  armDelete($('d-del'), () => { const key = dKey; records = records.filter(x => x.id !== r.id); $('ddlg').close(); render(); toast('삭제하고 있어요…');
+    behind(r.id, r.updated, b => write('deleteRecord', r.id, b, token), () => { records = records.filter(x => x.id !== r.id); keepDraft(key, null); render(); toast('삭제했어요. 시트의 휴지통 칸에 남아요.'); }); });
   $('ddlg').showModal();
 }
 $('d-fresh').onclick = () => {
@@ -1567,6 +1600,13 @@ $('dform').onsubmit = ev => {
     area: first?.area || '', type: first?.type || '', stars: first?.stars || 0, again: !!first?.again, more, book: v.book};
   const base = dEdit?.updated || 0, key = dKey;
   dHold = false;
+  if (photos.every(p => typeof p === 'string') && !lockedCat(item.cat)) {
+    const send = {...item, photos: photos.slice()}, prev = records.find(x => x.id === send.id);
+    records = put(records, {...send, updated: base}); $('ddlg').close();
+    dv.month = send.date.slice(0,7); dv.day = send.date; render(); toast('저장하고 있어요…');
+    return behind(send.id, base, b => write('saveRecord', send, b, token), (saved, more) => { records = settle(records, saved, more); keepDraft(key, null); render(); toast('저장했어요.'); },
+      msg => { records = prev ? put(records, prev) : records.filter(x => x.id !== send.id); render(); openDiary(prev || null); showErr('d-err', msg); });
+  }
   during($('ddlg'), $('d-save'), $('d-err'), async () => {
     await uploadPhotos(photos, $('d-save'), saveDraft);
     const saved = await write('saveRecord', {...item, photos}, base, token);
@@ -1581,18 +1621,19 @@ function openAnni(a){
   $('ahead').textContent = a ? '기념일 고치기' : '새 기념일';
   $('a-name').value = a?.name || ''; $('a-month').value = a?.month || today.getMonth()+1; $('a-day').value = a?.day || today.getDate(); $('a-year').value = a?.year || ''; $('a-lunar').checked = !!a?.lunar;
   $('a-err').hidden = true; $('a-del').hidden = !a;
-  armDelete($('a-del'), () => during($('adlg'), $('a-del'), $('a-err'), async () => {
-    await write('deleteAnni', a.id, a.updated); annis = annis.filter(x => x.id !== a.id); $('adlg').close(); render(); toast('삭제했어요.');
-  }));
+  armDelete($('a-del'), () => { annis = annis.filter(x => x.id !== a.id); $('adlg').close(); render(); toast('삭제하고 있어요…');
+    behind(a.id, a.updated, b => write('deleteAnni', a.id, b), () => { annis = annis.filter(x => x.id !== a.id); render(); toast('삭제했어요.'); }); });
   $('aform').onsubmit = ev => {
     ev.preventDefault();
     const item = {id, name: $('a-name').value.trim(), month: Number($('a-month').value), day: Number($('a-day').value), year: Number($('a-year').value) || 0, lunar: $('a-lunar').checked};
     if (!item.name) return $('a-name').focus();
     const most = item.lunar ? 30 : [31,29,31,30,31,30,31,31,30,31,30,31][item.month-1];
     if (item.day > most) { $('a-err').textContent = `${item.month}월은 ${most}일까지 고를 수 있어요.`; $('a-err').hidden = false; return; }
-    during($('adlg'), $('a-save'), $('a-err'), async () => {
-      const saved = await write('saveAnni', item, a?.updated || 0); annis = put(annis, saved); $('adlg').close(); render(); toast('저장했어요.');
-    });
+    const base = a?.updated || 0;
+    const prev = annis.find(x => x.id === item.id);
+    annis = put(annis, {...item, updated: base}); $('adlg').close(); render(); toast('저장하고 있어요…');
+    behind(item.id, base, b => write('saveAnni', item, b), (saved, more) => { annis = settle(annis, saved, more); render(); toast('저장했어요.'); },
+      msg => { annis = prev ? put(annis, prev) : annis.filter(x => x.id !== item.id); render(); openAnni({...item, updated: base}); if (!base) { $('ahead').textContent = '새 기념일'; $('a-del').hidden = true; } showErr('a-err', msg); });
   };
   $('adlg').showModal();
 }
