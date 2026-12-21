@@ -1015,7 +1015,7 @@ function openSpot(date){
 const VIEWS = {
   home(){
     const box = el('div','home');
-    add(box, homeTrips(), lastYearPanel(), familyPanel(), carePanel(), recentPanel(), chartPanel());
+    add(box, homeTrips(), lastYearPanel(), familyPanel(), carePanel(), chartPanel(), recentPanel());
     return [alertCard(), diaryButton(), box];
   },
   list(){
