@@ -1213,7 +1213,7 @@ function tripCard(t){
   add(body, add(el('span','ttitle'), el('strong','', t.title), dd && el('em','tbadge', dd)),
     el('small','', [t.where && `📍 ${t.where}`, t.who && `👥 ${t.who}`].filter(Boolean).join('  ') || TSTAT[t.status]),
     s.n && el('small','', `일정 ${s.n}곳${s.meals ? ` · 식사 ${s.meals}끼` : ''}${s.cost ? ` · 예상 ${won(s.cost)}` : ''}`));
-  return add(btn('tcard', undefined, () => openTripView(t.id)), date, body);
+  const card = add(btn('tcard', undefined, () => openTripView(t.id)), date, body); card.dataset.tid = t.id; return card;
 }
 function tripView(){
   if (tr.id) { const t = trips.find(x => x.id === tr.id); if (t) return tripDetail(t); tr.id = null; }
@@ -1296,6 +1296,7 @@ function tripHtml(t){
   });
   const pack = t.packing.length ? `<h2>준비물</h2><ul>${t.packing.map(p => `<li>${e(p.t)}</li>`).join('')}</ul>` : '';
   const sub = [t.where && `📍 ${t.where}`, t.who && `👥 ${t.who}`].filter(Boolean).map(e).join(' &nbsp;·&nbsp; ');
+  if (!rows) rows = '<p class="when">일정은 아직 정하지 않았어요.</p>';
   return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(t.title)}</title><style>`
     + `body{margin:0;background:#fbf6ee;color:#3a3128;font:16px/1.6 system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}main{max-width:620px;margin:0 auto;padding:22px 18px 48px}`
     + `h1{font-size:24px;margin:0 0 4px}h2{font-size:16px;margin:26px 0 8px;color:#b4552d;border-bottom:1px solid #e8dccb;padding-bottom:4px}.when{color:#7a6a58}`
@@ -1313,15 +1314,15 @@ async function shareTrip(t){
 }
 function tripDetail(t){
   const s = tSum(t), dd = tDd(t), stat = (name, v) => add(el('div','stat glass'), el('small','', name), el('b','', v));
-  const head = panel(t.title, [btn('', '← 목록', tripBack), btn('', '고치기', () => openTrip(t))],
+  const head = panel(t.title, [btn('', '← 목록', tripBack), btn('', '공유용 파일 만들기', () => shareTrip(t)), btn('', '고치기', () => openTrip(t))],
     add(el('div','thero'), el('div','twhen', `${tWhen(t)}${dd ? ' · ' + dd : ''}`),
       el('div','tsub', [t.where && `📍 ${t.where}`, t.who && `👥 ${t.who}`, TSTAT[t.status]].filter(Boolean).join('  ·  ')), t.memo && el('p','tmemo', t.memo)));
   const out = [head];
   if (s.n) out.push(add(el('div','stats'), stat('일정', `${s.n}곳`), stat('식사', `${s.meals}끼`), stat('이동 시간', s.move ? tMin(s.move) : '–'), stat('예상 비용', s.cost ? won(s.cost) : '–')));
   if (t.stops.some(x => x.name)) out.push(panel('루트', [], tripRoute(t)));
-  out.push(panel('일정표', [btn('', '+ 일정 더하기', () => openTrip(t, true))], ...(s.n ? [tripLine(t)] : [el('div','empty','일정을 아직 안 적었어요. 고치기에서 시간·장소·먹을 것을 줄마다 적어 보세요.')])));
+  out.push(panel('일정표', [], ...(s.n ? [tripLine(t)] : [el('div','empty','일정을 아직 안 적었어요. 고치기에서 시간·장소·먹을 것을 줄마다 적어 보세요.')])));
   const pack = tripPack(t); if (pack) out.push(pack);
-  out.push(add(el('div','acts tacts'), btn('', '다녀왔어요 → 일기 쓰기', () => tripToDiary(t)), t.status !== 'idea' && s.n ? btn('', '공유용 파일 만들기', () => shareTrip(t)) : null));
+  out.push(add(el('div','acts tacts'), btn('', '다녀왔어요 → 일기 쓰기', () => tripToDiary(t))));
   return out;
 }
 let tpStops = [], tpEdit = null, tpId = '';
@@ -1801,6 +1802,49 @@ for (const d of document.querySelectorAll('dialog')) {
   // 뒤로 가기 등으로 억지로 닫혀도 저장은 계속되므로 다시 열어 둠
   d.addEventListener('close', () => { if (d.dataset.busy && !d.open) setTimeout(() => { if (d.dataset.busy && !d.open) d.showModal(); }); });
 }
+// ---- 우클릭 메뉴(모든 화면)와 Alt+숫자 탭 이동
+const cmenu = el('div','cmenu'); cmenu.hidden = true; cmenu.setAttribute('role','menu'); document.body.append(cmenu);
+const cmenuClose = () => { cmenu.hidden = true; };
+function showMenu(tg, cx, cy){
+  const items = [], it = (label, fn, hint) => items.push({label, fn, hint}), sep = () => { if (items.length && items[items.length - 1] !== 'sep') items.push('sep'); };
+  const row = tg.closest('button.arch, button.tcard, button.row, button.day');
+  if (row) {
+    it('열기 · 고치기', () => row.click());
+    const t = row.dataset.tid && trips.find(x => x.id === row.dataset.tid);
+    if (t) it('공유용 파일 만들기', () => shareTrip(t));
+    sep();
+  }
+  const now = tab === 'trip' && tr.id && trips.find(x => x.id === tr.id);
+  if (now) { it('이 나들이 고치기', () => openTrip(now)); it('이 나들이 공유용 파일 만들기', () => shareTrip(now)); it('← 나들이 목록', tripBack); sep(); }
+  it('새 기록', () => openRecord(null, null, null)); it('새 일기', () => openDiary(null, diaryDate())); it('새 기념일', () => openAnni()); it('새 가족', () => openPerson());
+  it('새 나들이 계획', () => openTrip(null)); it('새 경조사 기록', () => openKj(null)); sep();
+  NAV.forEach(([key,, name], i) => it(`${name}(으)로 이동`, () => go(key), `Alt+${i + 1}`));
+  cmenu.replaceChildren(...items.map(x => x === 'sep' ? el('hr') : add(btn('', undefined, () => { cmenuClose(); x.fn(); }), el('span','', x.label), x.hint ? el('kbd','', x.hint) : null)));
+  cmenu.hidden = false;
+  const w = cmenu.offsetWidth, h = cmenu.offsetHeight;
+  cmenu.style.left = `${Math.max(4, Math.min(cx, innerWidth - w - 8))}px`; cmenu.style.top = `${Math.max(4, Math.min(cy, innerHeight - h - 8))}px`;
+}
+document.addEventListener('contextmenu', ev => {
+  const tg = ev.target;
+  if (!ready || document.querySelector('dialog[open]') || !(tg instanceof Element) || tg.closest('input,textarea,select,a,.cmenu')) return;
+  ev.preventDefault(); showMenu(tg, ev.clientX, ev.clientY);
+});
+// 폰: 길게 누르면 같은 메뉴
+let lp = null, lpShown = 0;
+document.addEventListener('touchstart', ev => {
+  clearTimeout(lp); const t = ev.touches[0], tg = ev.target;
+  if (ev.touches.length !== 1 || !ready || document.querySelector('dialog[open]') || !(tg instanceof Element) || tg.closest('input,textarea,select,a,.cmenu,nav,#add')) return;
+  lp = setTimeout(() => { lpShown = Date.now(); showMenu(tg, t.clientX, t.clientY); }, 600);
+}, {passive: true});
+for (const n of ['touchmove', 'touchend', 'touchcancel']) document.addEventListener(n, () => clearTimeout(lp), {passive: true});
+document.addEventListener('click', ev => { if (Date.now() - lpShown < 700 && !ev.target.closest('.cmenu')) { ev.preventDefault(); ev.stopPropagation(); } }, true);
+document.addEventListener('mousedown', ev => { if (Date.now() - lpShown < 700) return; if (!ev.target.closest || !ev.target.closest('.cmenu')) cmenuClose(); }, true);
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape') cmenuClose();
+  const m = /^Digit([1-9])$/.exec(ev.code);
+  if (ev.altKey && !ev.ctrlKey && !ev.metaKey && m && NAV[m[1] - 1] && ready && !document.querySelector('dialog[open]')) { ev.preventDefault(); cmenuClose(); go(NAV[m[1] - 1][0]); }
+});
+addEventListener('scroll', cmenuClose, true); addEventListener('blur', cmenuClose); addEventListener('resize', cmenuClose);
 $('add').onclick = () => tab === 'diary' && !words ? openDiary(null, diaryDate()) : tab === 'gyeong' && !words ? openKj(null) : tab === 'trip' && !words ? openTrip(null) : openRecord(null, null, tab === 'anni' && !words ? picked : null);
 $('q').oninput = () => { words = $('q').value.trim(); render(); };
 // 다른 기기에서 바꾼 내용을 가져오기: 화면으로 돌아왔을 때 1분이 지났으면 새로 불러옴
