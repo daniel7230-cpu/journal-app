@@ -1281,6 +1281,36 @@ async function tripToDiary(t){
   if (!$('ddlg').open) return;
   fillDiary({...diaryFrom(null, t.date || TODAY), title: t.title, who: t.who, area: places[0] || t.where.slice(0, 40), more: places.slice(1, 5).map(a => ({area: a, type: defaultType(), stars: 0, again: false})), memo});
 }
+// 공유용 파일: 혼자 열리는 html 한 장. 비용은 빼고(개인 자료), 일정·준비물·지도 링크만 담음
+function tripHtml(t){
+  const e = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const days = tDays(t), map = n => `https:${'/' + '/'}map.naver.com/p/search/${encodeURIComponent(n)}`;
+  let day = 0, rows = '';
+  t.stops.forEach(s => {
+    const dn = Math.min(s.day || 1, days);
+    if (days > 1 && dn !== day) { day = dn; rows += `<h2>${e(tDayName(t, dn))}</h2>`; }
+    if (s.how || s.min) rows += `<div class="go">${THOW[s.how] || '➜'} ${e(s.how || '이동')}${s.min ? ' · ' + e(tMin(s.min)) : ''}</div>`;
+    rows += `<div class="stop"><span class="time">${e(s.time || '')}</span><div><b>${TK[s.kind][0]} ${e(s.name || s.note)}</b>`
+      + (s.booked ? ' <i>예약 완료</i>' : '') + (s.menu ? `<div>🍴 ${e(s.menu)}</div>` : '') + (s.name && s.note ? `<div class="note">${e(s.note)}</div>` : '')
+      + (s.name && s.kind !== 'move' ? `<div><a href="${map(s.name)}">네이버지도</a></div>` : '') + `</div></div>`;
+  });
+  const pack = t.packing.length ? `<h2>준비물</h2><ul>${t.packing.map(p => `<li>${e(p.t)}</li>`).join('')}</ul>` : '';
+  const sub = [t.where && `📍 ${t.where}`, t.who && `👥 ${t.who}`].filter(Boolean).map(e).join(' &nbsp;·&nbsp; ');
+  return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(t.title)}</title><style>`
+    + `body{margin:0;background:#fbf6ee;color:#3a3128;font:16px/1.6 system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}main{max-width:620px;margin:0 auto;padding:22px 18px 48px}`
+    + `h1{font-size:24px;margin:0 0 4px}h2{font-size:16px;margin:26px 0 8px;color:#b4552d;border-bottom:1px solid #e8dccb;padding-bottom:4px}.when{color:#7a6a58}`
+    + `.stop{display:flex;gap:12px;padding:9px 0;border-bottom:1px dashed #e8dccb}.time{flex:none;width:48px;color:#b4552d;font-variant-numeric:tabular-nums}`
+    + `.go{margin:2px 0 2px 60px;color:#8a7a68;font-size:13.5px}.note{color:#7a6a58;font-size:14px}i{font-style:normal;font-size:12px;background:#e6f2e2;color:#3c7a35;border-radius:9px;padding:1px 7px}`
+    + `a{color:#2a6fb0}ul{padding-left:20px}li{margin:3px 0}footer{margin-top:30px;color:#a89a88;font-size:12px}</style></head><body><main>`
+    + `<h1>${e(t.title)}</h1><div class="when">${e(tWhen(t))}</div><div class="when">${sub}</div>${rows}${pack}<footer>일상 기록에서 만든 파일이에요.</footer></main></bo${'dy>'}</ht${'ml>'}`;
+}
+async function shareTrip(t){
+  const html = tripHtml(t), name = `${t.title.replace(/[\\/:*?"<>|]/g, ' ').trim() || '나들이'}.html`, file = new File([html], name, {type:'text/html'});
+  try { if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file], title: t.title}); return; } }
+  catch (err) { if (err && err.name === 'AbortError') return; }
+  const url = URL.createObjectURL(file), a = el('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000); toast('공유용 파일을 만들었어요. 받은 파일을 보내 주세요.');
+}
 function tripDetail(t){
   const s = tSum(t), dd = tDd(t), stat = (name, v) => add(el('div','stat glass'), el('small','', name), el('b','', v));
   const head = panel(t.title, [btn('', '← 목록', tripBack), btn('', '고치기', () => openTrip(t))],
@@ -1291,7 +1321,7 @@ function tripDetail(t){
   if (t.stops.some(x => x.name)) out.push(panel('루트', [], tripRoute(t)));
   out.push(panel('일정표', [btn('', '+ 일정 더하기', () => openTrip(t, true))], ...(s.n ? [tripLine(t)] : [el('div','empty','일정을 아직 안 적었어요. 고치기에서 시간·장소·먹을 것을 줄마다 적어 보세요.')])));
   const pack = tripPack(t); if (pack) out.push(pack);
-  out.push(add(el('div','acts tacts'), btn('', '다녀왔어요 → 일기 쓰기', () => tripToDiary(t))));
+  out.push(add(el('div','acts tacts'), btn('', '다녀왔어요 → 일기 쓰기', () => tripToDiary(t)), t.status !== 'idea' && s.n ? btn('', '공유용 파일 만들기', () => shareTrip(t)) : null));
   return out;
 }
 let tpStops = [], tpEdit = null, tpId = '';
