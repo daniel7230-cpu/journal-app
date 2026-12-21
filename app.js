@@ -39,7 +39,7 @@ const catNames = () => cats.map(c => c.name);
 // 일기 분류와 기록 분류는 서로 섞지 않음
 const isDiary = r => group(r) === 'diary';
 const diaryCats = () => cats.filter(c => c.group === 'diary').map(c => c.name);
-const recordCats = () => cats.filter(c => c.group !== 'diary').map(c => c.name);
+const recordCats = () => cats.filter(c => c.group !== 'diary' && c.name !== '경조사비').map(c => c.name);
 const defaultType = () => types.includes('기타') ? '기타' : types[0] || '';
 // 고를 목록. 목록에서 지운 값이 기록에 있으면 함께 보여 줌
 function options(select, names, value){
@@ -501,12 +501,12 @@ function carePanel(){
 
 // ---- 홈 화면: 최근, 작년 이맘때
 function recentPanel(){
-  const list = byDate(records.filter(r => r.date <= TODAY)).slice(0, 5);
+  const list = byDate(records.filter(r => r.date <= TODAY && r.cat !== '경조사비')).slice(0, 5);
   return panel('최근 기록', [btn('', '전체 보기', () => go('list'))], ...(list.length ? list.map(r => line(r, true)) : [el('div','empty','아직 기록이 없어요.')]));
 }
 function lastYearPanel(){
   const middle = noon(Y - 1, today.getMonth(), today.getDate()), from = shift(middle, -30), to = shift(middle, 30);
-  const list = byDate(records.filter(r => r.date >= from && r.date <= to)).slice(0, 8);
+  const list = byDate(records.filter(r => r.date >= from && r.date <= to && r.cat !== '경조사비')).slice(0, 8);
   return panel('작년 이맘때', [el('span','meta', `${Y - 1}년 ${middle.getMonth()+1}월 ${middle.getDate()}일 앞뒤 30일`)],
     ...(list.length ? list.map(r => line(r, true)) : [el('div','empty','작년 이맘때 기록이 없어요.')]));
 }
@@ -979,7 +979,7 @@ const VIEWS = {
     return [alertCard(), box];
   },
   list(){
-    const list = records.filter(r => !isDiary(r) && (filter === '전체' || r.cat === filter));
+    const list = records.filter(r => !isDiary(r) && r.cat !== '경조사비' && (filter === '전체' || r.cat === filter));
     return [panel('한 줄 기록', [], quickForm()), chips(['전체', ...recordCats()], filter, v => { filter = v; if (v !== '전체') { draft.cat = v; draft.id = ''; } render(); }), ...archive(list)];
   },
   diary(){
@@ -991,7 +991,7 @@ const VIEWS = {
     const start = new Date(month.getFullYear(), month.getMonth(), 1 - month.getDay(), 12);
     const cells = Math.ceil((month.getDay() + new Date(month.getFullYear(), month.getMonth()+1, 0).getDate()) / 7) * 7;
     const visible = shown();
-    const onDay = key => ({v: records.filter(r => r.date === key), a: allDays().filter(a => onDate(a, toDate(key))), p: visible.filter(p => p.date <= key && key <= p.end)});
+    const onDay = key => ({v: records.filter(r => r.date === key && r.cat !== '경조사비'), a: allDays().filter(a => onDate(a, toDate(key))), p: visible.filter(p => p.date <= key && key <= p.end)});
     for (let i = 0; i < cells; i++) {
       const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 12), key = iso(d), found = onDay(key), b = btn('day', undefined, () => { picked = key; render(); }), marks = el('span','marks');
       if (d.getMonth() !== month.getMonth()) b.classList.add('out'); if (key === TODAY) b.classList.add('today'); if (found.a.length) b.classList.add('anni');
