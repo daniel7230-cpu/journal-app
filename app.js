@@ -50,7 +50,7 @@ function options(select, names, value){
 // ---- 구글과 주고받기
 const call = (name, ...args) => cloud.call(name, JSON.parse(JSON.stringify(args)))
   .catch(e => { throw new Error(String(e && e.message || e).replace(/^(Error|Exception):\s*/, '')); });
-let records = [], annis = [], plans = [];
+let records = [], annis = [], plans = [], trips = [];
 let links = {}, ready = false, loading = false, loadError = '', skipped = 0, loadedAt = 0;
 let planInfo = {connected:false, listName:'', error:'', loading:true};
 let changes = 0, saving = 0;
@@ -84,7 +84,7 @@ async function load(){
   render();
 }
 function apply(data){
-  records = data.records; annis = data.annis; skipped = data.skipped || 0;
+  records = data.records; annis = data.annis; trips = data.trips || []; skipped = data.skipped || 0;
   cats = data.cats; types = data.types; planCat = data.planCat; homeSet = data.home;
   lockState = data.lock; if (!lockState.open) token = '';
   links = {sheet: data.sheetUrl, folder: data.folderUrl}; ready = true; loadedAt = Date.now(); quick.fresh();
@@ -1020,6 +1020,7 @@ const VIEWS = {
     return [alertCard(), two];
   },
   gyeong: kjView,
+  trip: tripView,
 };
 // ---- 경조사: '경조사비' 분류의 기록을 받은 것·준 것으로 모아 봄 (구분은 기록의 type 칸에 둠)
 const KJ = '경조사비', KJ_GET = '받은 것', KJ_GIVE = '준 것';
@@ -1150,14 +1151,177 @@ $('kjbform').onsubmit = ev => {
     $('kjbdlg').close(); render(); toast(`${done}건 저장했어요.`);
   });
 };
-const NAV = [['home','⌂','홈'], ['list','▤','기록'], ['diary','✎','일기'], ['anni','♥','기념일'], ['gyeong','✉','경조사'], ['set','⚙','설정']];
-function go(name){ tab = name; words = ''; $('q').value = ''; if (name === 'set') enterSettings(); render(); scrollTo({top:0}); }
+// ---- 나들이: 언제·어디로·루트·일정·먹을 곳을 한 장에 계획
+const TK = {move:['🚗','이동'], eat:['🍽','식사'], see:['📍','구경'], cafe:['☕','카페'], rest:['🛏','쉼'], etc:['✦','기타']};
+const THOW = {'자동차':'🚗','대중교통':'🚌','도보':'🚶','자전거':'🚲','기차':'🚆','비행기':'✈','배':'⛴'};
+const TSTAT = {plan:'계획 중', idea:'가고 싶은 곳', done:'다녀왔어요'};
+const TCHIPS = [['계획','plan'], ['가고 싶은 곳','idea'], ['다녀온 곳','done']];
+const tr = {id:null, chip:'계획'};
+const tDays = t => t.date && t.end && t.end > t.date ? Math.round((toDate(t.end) - toDate(t.date)) / 864e5) + 1 : 1;
+const tSum = t => ({n: t.stops.length, cost: t.stops.reduce((a, s) => a + (s.cost || 0), 0), move: t.stops.reduce((a, s) => a + (s.min || 0), 0), meals: t.stops.filter(s => s.kind === 'eat').length});
+const tMin = n => n >= 60 ? `${Math.floor(n / 60)}시간${n % 60 ? ' ' + (n % 60) + '분' : ''}` : `${n}분`;
+const tWhen = t => !t.date ? '날짜 미정' : t.end && t.end > t.date ? `${nice(t.date)} ~ ${nice(t.end)}` : nice(t.date);
+function tDd(t){
+  if (!t.date || t.status !== 'plan') return '';
+  const n = Math.round((toDate(t.date) - toDate(TODAY)) / 864e5);
+  return n > 0 ? `D-${n}` : n === 0 ? '오늘' : t.end && t.end >= TODAY ? '진행 중' : '지난 계획';
+}
+const tDayName = (t, n) => `${n}일차${t.date ? ' · ' + nice(iso(new Date(toDate(t.date).getFullYear(), toDate(t.date).getMonth(), toDate(t.date).getDate() + n - 1, 12))) : ''}`;
+function tripCard(t){
+  const d = t.date ? toDate(t.date) : null, s = tSum(t), dd = tDd(t), date = el('span','tdate'), body = el('span','tinfo');
+  add(date, el('small','', d ? `${d.getMonth() + 1}월` : '미정'), el('b','', d ? String(d.getDate()) : '–'), el('small','', d ? WEEK[d.getDay()] : ''));
+  add(body, add(el('span','ttitle'), el('strong','', t.title), dd && el('em','tbadge', dd)),
+    el('small','', [t.where && `📍 ${t.where}`, t.who && `👥 ${t.who}`].filter(Boolean).join('  ') || TSTAT[t.status]),
+    s.n && el('small','', `일정 ${s.n}곳${s.meals ? ` · 식사 ${s.meals}끼` : ''}${s.cost ? ` · 예상 ${won(s.cost)}` : ''}`));
+  return add(btn('tcard', undefined, () => openTripView(t.id)), date, body);
+}
+function tripView(){
+  if (tr.id) { const t = trips.find(x => x.id === tr.id); if (t) return tripDetail(t); tr.id = null; }
+  const now = (TCHIPS.find(c => c[0] === tr.chip) || TCHIPS[0]), bar = el('div','chips');
+  for (const [name, st] of TCHIPS) { const b = btn('', `${name} ${trips.filter(t => t.status === st).length}`, () => { tr.chip = name; render(); }); b.setAttribute('aria-pressed', name === now[0]); bar.append(b); }
+  const key = t => t.date || (t.status === 'done' ? '0000' : '9999');
+  const list = trips.filter(t => t.status === now[1]).sort((a, b) => now[1] === 'done' ? key(b).localeCompare(key(a)) : key(a).localeCompare(key(b)));
+  const empty = now[1] === 'plan' ? '아직 계획이 없어요. 오른쪽 아래 + 나들이 로 첫 계획을 세워 보세요.' : now[1] === 'idea' ? '가고 싶은 곳을 날짜 없이 모아 둘 수 있어요. + 나들이 에서 "가고 싶은 곳"으로 저장해 보세요.' : '다녀온 나들이가 여기에 모여요.';
+  return [bar, panel(now[0], [el('span','', `${list.length}건`)], list.length ? add(el('div','tgrid'), ...list.map(tripCard)) : el('div','empty', empty))];
+}
+function openTripView(id){ tr.id = id; try { history.pushState({tr:1}, ''); } catch (e) {} render(); scrollTo({top:0}); }
+function tripBack(){ if (history.state && history.state.tr) return history.back(); tr.id = null; render(); }
+addEventListener('popstate', () => { if (tab === 'trip' && tr.id) { tr.id = null; render(); } });
+function tripRoute(t){
+  const box = el('div','route'), days = tDays(t), list = t.stops.filter(s => s.name);
+  let day = 0;
+  list.forEach((s, i) => {
+    const dn = Math.min(s.day || 1, days);
+    if (days > 1 && dn !== day) { day = dn; if (i) box.append(el('span','rarrow','▸')); box.append(el('span','rday', `${dn}일차`)); }
+    else if (i) box.append(el('span','rarrow', `${s.how ? THOW[s.how] + ' ' : ''}${s.min ? tMin(s.min) + ' ' : ''}→`));
+    const c = el('span', `rstop tk-${s.kind}`, `${TK[s.kind][0]} ${s.name}`);
+    box.append(c);
+  });
+  return box;
+}
+function tripLine(t){
+  const box = el('div','tl'), days = tDays(t);
+  let day = 0;
+  t.stops.forEach((s, i) => {
+    const dn = Math.min(s.day || 1, days);
+    if (days > 1 && dn !== day) { day = dn; box.append(el('div','tday', tDayName(t, dn))); }
+    if (s.how || s.min) {
+      const mv = el('div','tstop tmove'), rail = el('span','trail');
+      add(mv, el('span'), rail, el('span','tgo', `${THOW[s.how] || '➜'} ${s.how || '이동'}${s.min ? ' · ' + tMin(s.min) : ''}`));
+      box.append(mv);
+    }
+    const row = el('div', `tstop tk-${s.kind}`), body = el('div','tbox'), meta = el('div','tmeta');
+    add(meta, el('span','tchip', TK[s.kind][1]), s.booked && el('span','tchip ok', '예약 완료'), s.cost ? el('span','tchip', `예상 ${won(s.cost)}`) : null);
+    add(body, el('div','tname', `${TK[s.kind][0]} ${s.name || s.note}`), s.menu && el('div','tmenu', `🍴 ${s.menu}`), s.name && s.note && el('div','tnote', s.note), meta, s.name && s.kind !== 'move' ? mapLink(s.name) : null);
+    add(row, el('span','ttime', s.time || ''), add(el('span','trail'), el('i')), body);
+    box.append(row);
+  });
+  return box;
+}
+function tripPack(t){
+  if (!t.packing.length) return null;
+  const box = el('div','pack'), done = t.packing.filter(p => p.done).length;
+  t.packing.forEach((p, i) => {
+    const c = el('input'); c.type = 'checkbox'; c.checked = p.done; c.id = `tp-pack-${i}`;
+    c.onchange = async () => {
+      c.disabled = true;
+      try { const saved = await write('saveTrip', {...t, packing: t.packing.map((x, j) => j === i ? {...x, done: c.checked} : x)}, t.updated); trips = put(trips, saved); render(); }
+      catch (e) { toast(e.message); render(); }
+    };
+    box.append(add(el('label','check'), c, p.t));
+  });
+  return panel(`준비물 ${done}/${t.packing.length}`, [], box);
+}
+async function tripToDiary(t){
+  try { if (t.status !== 'done') { const saved = await write('saveTrip', {...t, status:'done'}, t.updated); trips = put(trips, saved); t = saved; tr.chip = '다녀온 곳'; render(); } }
+  catch (e) { return toast(e.message); }
+  const named = t.stops.filter(s => s.name), places = named.filter(s => ['see','eat','cafe','rest'].includes(s.kind)).map(s => s.name.slice(0, 40));
+  const memo = t.stops.filter(s => s.name || s.note).map(s => [s.time, s.name || s.note, s.menu && `(${s.menu})`].filter(Boolean).join(' ')).join('\n');
+  openDiary(null, t.date || TODAY);
+  if (!$('ddlg').open) return;
+  fillDiary({...diaryFrom(null, t.date || TODAY), title: t.title, who: t.who, area: places[0] || t.where.slice(0, 40), more: places.slice(1, 5).map(a => ({area: a, type: defaultType(), stars: 0, again: false})), memo});
+}
+function tripDetail(t){
+  const s = tSum(t), dd = tDd(t), stat = (name, v) => add(el('div','stat glass'), el('small','', name), el('b','', v));
+  const head = panel(t.title, [btn('', '← 목록', tripBack), btn('', '고치기', () => openTrip(t))],
+    add(el('div','thero'), el('div','twhen', `${tWhen(t)}${dd ? ' · ' + dd : ''}`),
+      el('div','tsub', [t.where && `📍 ${t.where}`, t.who && `👥 ${t.who}`, TSTAT[t.status]].filter(Boolean).join('  ·  ')), t.memo && el('p','tmemo', t.memo)));
+  const out = [head];
+  if (s.n) out.push(add(el('div','stats'), stat('일정', `${s.n}곳`), stat('식사', `${s.meals}끼`), stat('이동 시간', s.move ? tMin(s.move) : '–'), stat('예상 비용', s.cost ? won(s.cost) : '–')));
+  if (t.stops.some(x => x.name)) out.push(panel('루트', [], tripRoute(t)));
+  out.push(panel('일정표', [btn('', '+ 일정 더하기', () => openTrip(t, true))], ...(s.n ? [tripLine(t)] : [el('div','empty','일정을 아직 안 적었어요. 고치기에서 시간·장소·먹을 것을 줄마다 적어 보세요.')])));
+  const pack = tripPack(t); if (pack) out.push(pack);
+  out.push(add(el('div','acts tacts'), btn('', '다녀왔어요 → 일기 쓰기', () => tripToDiary(t))));
+  return out;
+}
+let tpStops = [], tpEdit = null, tpId = '';
+const tpDaysNow = () => { const a = $('tp-date').value, b = $('tp-end').value; return a && b && b > a ? Math.round((toDate(b) - toDate(a)) / 864e5) + 1 : 1; };
+function drawTpStops(){
+  const days = tpDaysNow();
+  $('tp-stops').replaceChildren(...tpStops.map((s, i) => {
+    const box = el('div', `tedit tk-${s.kind}`), r1 = el('div','trow'), r3 = el('div','trow'), r5 = el('div','trow'), r6 = el('div','trow acts2');
+    const inp = (type, val, ph, set, id, max) => { const e = el('input'); e.type = type; e.value = val || ''; e.placeholder = ph; e.id = `tp-${id}-${i}`; if (max) e.maxLength = max; e.oninput = () => set(e.value); e.setAttribute('aria-label', ph); return add(el('label','tcap'), el('small','', ph), e); };
+    const pick = (list, val, set, id, label) => { const e = el('select'); e.id = `tp-${id}-${i}`; e.replaceChildren(...list); e.value = val; e.onchange = () => set(e.value); e.setAttribute('aria-label', label); return add(el('label','tcap'), el('small','', label), e); };
+    if (days > 1) r1.append(pick(Array.from({length: days}, (_, n) => new Option(`${n + 1}일차`, n + 1)), Math.min(s.day || 1, days), v => { s.day = Number(v); }, 'day', '며칠째'));
+    r1.append(inp('time', s.time, '시간', v => { s.time = v; }, 'time'),
+      pick(Object.entries(TK).map(([k, v]) => new Option(`${v[0]} ${v[1]}`, k)), s.kind, v => { s.kind = v; drawTpStops(); }, 'kind', '종류'));
+    const name = inp('text', s.name, '장소 (예: 두물머리)', v => { s.name = v; }, 'name', 60);
+    const rows = [r1, add(el('div','trow'), name)];
+    if (s.kind === 'eat' || s.kind === 'cafe') rows.push(add(el('div','trow'), inp('text', s.menu, '먹을 것 (예: 칼국수)', v => { s.menu = v; }, 'menu', 80)));
+    rows.push(add(el('div','trow'), inp('text', s.note, '메모 (예: 주차 무료, 웨이팅 있음)', v => { s.note = v; }, 'note', 300)));
+    add(r3, pick([new Option('선택 안 함', ''), ...Object.entries(THOW).map(([k, v]) => new Option(`${v} ${k}`, k))], s.how || '', v => { s.how = v; }, 'how', '여기까지 이동 방법'),
+      inp('number', s.min || '', '걸리는 시간(분)', v => { s.min = Number(v) || 0; }, 'min'), inp('number', s.cost || '', '예상 비용(원)', v => { s.cost = Number(v) || 0; }, 'cost'));
+    r3.querySelectorAll('input[type=number]').forEach(e => { e.min = 0; e.inputMode = 'numeric'; });
+    rows.push(r3);
+    const booked = el('input'); booked.type = 'checkbox'; booked.checked = !!s.booked; booked.id = `tp-booked-${i}`; booked.onchange = () => { s.booked = booked.checked; };
+    add(r6, add(el('label','check'), booked, '예약했어요'),
+      Object.assign(btn('', '↑', () => { if (i) { [tpStops[i - 1], tpStops[i]] = [tpStops[i], tpStops[i - 1]]; drawTpStops(); } }), {id: `tp-up-${i}`, ariaLabel: '위로'}),
+      Object.assign(btn('', '↓', () => { if (i < tpStops.length - 1) { [tpStops[i + 1], tpStops[i]] = [tpStops[i], tpStops[i + 1]]; drawTpStops(); } }), {id: `tp-down-${i}`}),
+      btn('drop', '이 줄 빼기', () => { tpStops.splice(i, 1); drawTpStops(); }));
+    rows.push(r6);
+    return add(box, ...rows);
+  }));
+}
+function openTrip(t, more){
+  tpEdit = t || null; tpId = t ? t.id : uid();
+  $('tphead').textContent = t ? '나들이 계획 고치기' : '새 나들이 계획';
+  $('tp-title').value = t?.title || ''; $('tp-date').value = t?.date || ''; $('tp-end').value = t?.end || '';
+  $('tp-status').value = t?.status || (tr.chip === '가고 싶은 곳' ? 'idea' : 'plan');
+  $('tp-where').value = t?.where || ''; $('tp-who').value = t?.who || ''; $('tp-memo').value = t?.memo || '';
+  $('tp-pack').value = (t?.packing || []).map(p => p.t).join('\n');
+  tpStops = (t?.stops || []).map(s => ({...s, day: s.day || 1}));
+  if (more || !t) tpStops.push({day: 1, time: '', kind: 'see', name: '', note: '', menu: '', cost: 0, booked: false, how: '', min: 0});
+  $('tp-err').hidden = true; $('tp-del').hidden = !t;
+  armDelete($('tp-del'), () => during($('tpdlg'), $('tp-del'), $('tp-err'), async () => {
+    await write('deleteTrip', t.id, t.updated); trips = trips.filter(x => x.id !== t.id); tr.id = null; $('tpdlg').close(); render(); toast('삭제했어요. 시트의 휴지통 칸에 남아요.');
+  }));
+  $('tp-date').onchange = $('tp-end').onchange = drawTpStops;
+  $('tp-addstop').onclick = () => { tpStops.push({day: Math.min(tpStops.length ? tpStops[tpStops.length - 1].day || 1 : 1, tpDaysNow()), time: '', kind: 'see', name: '', note: '', menu: '', cost: 0, booked: false, how: '', min: 0}); drawTpStops(); $(`tp-name-${tpStops.length - 1}`).focus(); };
+  $('tp-sort').onclick = () => { tpStops.sort((a, b) => ((a.day || 1) - (b.day || 1)) || (a.time || '99:99').localeCompare(b.time || '99:99')); drawTpStops(); };
+  drawTpStops();
+  $('tpform').onsubmit = ev => {
+    ev.preventDefault();
+    const title = $('tp-title').value.trim(); if (!title) return $('tp-title').focus();
+    const was = new Map((tpEdit?.packing || []).map(p => [p.t, p.done])), days = tpDaysNow();
+    const packing = $('tp-pack').value.split('\n').map(x => x.trim().slice(0, 40)).filter(Boolean).map(x => ({t: x, done: !!was.get(x)}));
+    const item = {id: tpId, title, date: $('tp-date').value, end: $('tp-end').value, where: $('tp-where').value.trim(), who: $('tp-who').value.trim(), status: $('tp-status').value, memo: $('tp-memo').value.trim(),
+      stops: tpStops.map(s => ({...s, day: Math.min(s.day || 1, days), cost: Number(s.cost) || 0, min: Number(s.min) || 0})), packing};
+    during($('tpdlg'), $('tp-save'), $('tp-err'), async () => {
+      const saved = await write('saveTrip', item, tpEdit?.updated || 0); trips = put(trips, saved);
+      tr.chip = TCHIPS.find(c => c[1] === saved.status)[0]; tab = 'trip'; tr.id = saved.id;
+      $('tpdlg').close(); try { history.pushState({tr:1}, ''); } catch (e) {} render(); scrollTo({top:0}); toast('저장했어요.');
+    });
+  };
+  $('tpdlg').showModal();
+}
+const NAV = [['home','⌂','홈'], ['list','▤','기록'], ['diary','✎','일기'], ['anni','♥','기념일'], ['trip','⚑','나들이'], ['gyeong','✉','경조사'], ['set','⚙','설정']];
+function go(name){ tab = name; if (name === 'trip') tr.id = null; words = ''; $('q').value = ''; if (name === 'set') enterSettings(); render(); scrollTo({top:0}); }
 function render(){
   quick.keep();
   drawState();
   const setting = ready && tab === 'set' && !words;
   $('add').hidden = !ready || setting; $('setbox').hidden = !setting; $('view').hidden = setting;
-  $('add').textContent = tab === 'diary' && !words ? '+ 일기' : tab === 'gyeong' && !words ? '+ 경조사' : '+ 기록';
+  $('add').textContent = tab === 'diary' && !words ? '+ 일기' : tab === 'gyeong' && !words ? '+ 경조사' : tab === 'trip' && !words ? '+ 나들이' : '+ 기록';
   $('nav').replaceChildren(...NAV.map(([key, icon, name]) => { const b = btn('', undefined, () => go(key)), i = el('i','', icon); i.setAttribute('aria-hidden','true'); add(b, i, name); if (key === tab && !words) b.setAttribute('aria-current','page'); return b; }));
   if (!ready) return $('view').replaceChildren();
   if (setting) { $('view').replaceChildren(); drawHomeSettings(); drawCats(); return drawSettings(); }
@@ -1554,7 +1718,7 @@ for (const d of document.querySelectorAll('dialog')) {
   // 뒤로 가기 등으로 억지로 닫혀도 저장은 계속되므로 다시 열어 둠
   d.addEventListener('close', () => { if (d.dataset.busy && !d.open) setTimeout(() => { if (d.dataset.busy && !d.open) d.showModal(); }); });
 }
-$('add').onclick = () => tab === 'diary' && !words ? openDiary(null, diaryDate()) : tab === 'gyeong' && !words ? openKj(null) : openRecord(null, null, tab === 'anni' && !words ? picked : null);
+$('add').onclick = () => tab === 'diary' && !words ? openDiary(null, diaryDate()) : tab === 'gyeong' && !words ? openKj(null) : tab === 'trip' && !words ? openTrip(null) : openRecord(null, null, tab === 'anni' && !words ? picked : null);
 $('q').oninput = () => { words = $('q').value.trim(); render(); };
 // 다른 기기에서 바꾼 내용을 가져오기: 화면으로 돌아왔을 때 1분이 지났으면 새로 불러옴
 document.addEventListener('visibilitychange', () => {
