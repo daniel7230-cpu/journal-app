@@ -1354,7 +1354,7 @@ function openTrip(t, more){
   };
   $('tpdlg').showModal();
 }
-const NAV = [['home','⌂','홈'], ['list','▤','기록'], ['diary','✎','일기'], ['anni','♥','기념일'], ['trip','⚑','나들이'], ['gyeong','✉','경조사'], ['set','⚙','설정']];
+const NAV = [['home','⌂','홈'], ['diary','✎','일기'], ['anni','♥','기념일'], ['trip','⚑','나들이'], ['list','▤','기록'], ['gyeong','✉','경조사'], ['set','⚙','설정']];
 function go(name){ tab = name; if (name === 'trip') tr.id = null; words = ''; $('q').value = ''; if (name === 'set') enterSettings(); render(); scrollTo({top:0}); }
 function render(){
   quick.keep();
