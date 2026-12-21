@@ -252,7 +252,7 @@ function allDays(){
   const family = homeSet.people.map(p => {
     const a = annis.find(x => !used.has(x.id) && sameOne(x, p));
     if (a) used.add(a.id);
-    const name = a ? a.name : p.kind === 'wedding' ? (/기념일/.test(p.name) ? p.name : `${p.name}기념일`) : `${p.name} ${p.kind === 'parent' ? '생신' : '생일'}`;
+    const name = a ? a.name : p.kind === 'wedding' ? (/기념일/.test(p.name) ? p.name : `${p.name}기념일`) : `${p.name} ${relOf(p) === 'parent' ? '생신' : '생일'}`;
     return {name, month: p.month, day: p.day, year: p.year, lunar: p.lunar, person: p};
   });
   return [...family, ...annis.filter(a => !used.has(a.id))];
@@ -405,7 +405,14 @@ function quickForm(){
 }
 
 // ---- 홈 화면: 가족 시간표
-const KINDS = {child:'자녀', parent:'부모님', wedding:'결혼'};
+const KINDS = {family:'가족', friend:'친구', wedding:'결혼'};
+const kindName = k => KINDS[k] || '가족';
+// 가족은 나이로 가름: 어리면 자녀(태어난 지·입학), 55세부터는 어른(생신·환갑·칠순). 예전에 자녀·부모님으로 넣은 것도 그대로 따름
+function relOf(p){
+  if (p.kind === 'child' || p.kind === 'parent' || p.kind === 'wedding' || p.kind === 'friend') return p.kind;
+  const age = new Date().getFullYear() - p.year;
+  return age <= 19 ? 'child' : age >= 55 ? 'parent' : 'adult';
+}
 const between = (a, b) => Math.round((b - a) / 86400000);
 const dot = d => `${d.getFullYear()}.${d.getMonth()+1}.${d.getDate()}`;
 const noon = (y, m, d) => new Date(y, m, d, 12);
@@ -442,7 +449,7 @@ function dayLines(a){
     const long = span(first, today);
     return [`결혼한 지 ${days}${long.endsWith('일') ? '' : ` · ${long}`}`];
   }
-  if (p.kind === 'child') {
+  if (relOf(p) === 'child') {
     // 태어난 해 + 7년 3월에 초등학교 (조기 입학·유예는 반영하지 않음)
     const schools = [['초등학교','초',7], ['중학교','중',13], ['고등학교','고',16], ['대학교','대',19]].map(([name, short, n]) => ({name, short, date: noon(first.getFullYear() + n, 2, 2)}));
     const ahead = schools.filter(s => s.date >= today), next = ahead[0];
@@ -451,7 +458,7 @@ function dayLines(a){
   }
   const age = today.getFullYear() - first.getFullYear() - (today < noon(today.getFullYear(), first.getMonth(), first.getDate()) ? 1 : 0);
   const marks = [['환갑',60], ['칠순',69], ['팔순',79], ['구순',89]].map(([name, n]) => ({name, n, date: solarOf(p.year + n, p.month, p.day, p.lunar)}));
-  const next = marks.find(m => m.date && m.date >= today);
+  const next = ['adult', 'friend'].includes(relOf(p)) ? null : marks.find(m => m.date && m.date >= today);
   return [next && `${next.name} (만 ${next.n}세) ${dot(next.date)} · ${between(today, next.date) > 0 ? `${span(today, next.date)} 남음` : '오늘'}`, `지금 만 ${age}세`].filter(Boolean);
 }
 function dayRow({a, next}){
@@ -728,7 +735,7 @@ function drawHomeSettings(){
   second.append(stock);
   $('home-box').replaceChildren(themePanel(), lockPanel(),
     panel('가족 (홈 화면)', [btn('', '+ 가족', () => openPerson())], ...(homeSet.people.length
-      ? simpleRows(homeSet.people.map(p => [p.name, `${KINDS[p.kind]} · ${p.year}.${p.month}.${p.day}${p.lunar ? ' (음력)' : ''}`, () => openPerson(p)]))
+      ? simpleRows(homeSet.people.map(p => [p.name, `${kindName(p.kind)} · ${p.year}.${p.month}.${p.day}${p.lunar ? ' (음력)' : ''}`, () => openPerson(p)]))
       : [el('div','empty','등록한 가족이 없어요.')])),
     panel('세금 납부 시기 (홈 화면)', [btn('', '+ 납부 시기', () => openTax())],
       ...simpleRows(homeSet.taxes.map((t, n) => [`${t.name} (${t.month}월)`, `${t.from}일 ~ ${t.to}일`, () => openTax(n)])), label, second));
@@ -741,7 +748,7 @@ $('h-kind').onchange = kindLabel;
 function openPerson(p){
   const id = p ? p.id : uid();
   $('hhead').textContent = p ? '가족 정보 고치기' : '가족 추가';
-  $('h-kind').value = p?.kind || 'child'; $('h-name').value = p?.name || ''; $('h-year').value = p?.year || ''; $('h-month').value = p?.month || 1; $('h-day').value = p?.day || 1; $('h-lunar').checked = !!p?.lunar;
+  $('h-kind').value = p ? (KINDS[p.kind] ? p.kind : 'family') : 'family'; $('h-name').value = p?.name || ''; $('h-year').value = p?.year || ''; $('h-month').value = p?.month || 1; $('h-day').value = p?.day || 1; $('h-lunar').checked = !!p?.lunar;
   kindLabel(); $('h-err').hidden = true; $('h-del').hidden = !p;
   armDelete($('h-del'), () => during($('hdlg'), $('h-del'), $('h-err'), async () => {
     await saveHome({people: homeSet.people.filter(x => x.id !== id)}); $('hdlg').close(); toast('삭제했어요.');
@@ -801,7 +808,7 @@ function marksOn(date){
     return `♥ ${a.name}${n > 0 ? ` ${isBirthday(a) ? `만 ${n}세` : `${n}주년`}` : ''}`;
   });
 }
-const childDays = date => homeSet.people.filter(p => p.kind === 'child').map(p => {
+const childDays = date => homeSet.people.filter(p => relOf(p) === 'child').map(p => {
   const born = solarOf(p.year, p.month, p.day, p.lunar), d = toDate(date);
   return born && born <= d ? `${p.name} 태어난 지 ${(between(born, d) + 1).toLocaleString('ko-KR')}일째` : '';
 }).filter(Boolean);
