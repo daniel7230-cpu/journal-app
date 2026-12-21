@@ -1,4 +1,10 @@
 const $ = id => document.getElementById(id);
+function setTheme(t){
+  document.documentElement.dataset.theme = t; $('theme').textContent = t === 'modern' ? '🌙' : '☀'; $('theme').title = t === 'modern' ? '어두운 화면으로' : '밝은 화면으로';
+  try { localStorage.setItem('pd-theme', t); } catch (e) {}
+}
+$('theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'modern' ? 'arc' : 'modern');
+{ let saved = ''; try { saved = localStorage.getItem('pd-theme') || ''; } catch (e) {} setTheme(saved === 'modern' ? 'modern' : 'arc'); }
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const add = (parent, ...kids) => { parent.append(...kids.filter(Boolean)); return parent; };
 const btn = (cls, text, run) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = run; return b; };
@@ -1017,7 +1023,7 @@ const kjDir = r => r.type === KJ_GET ? KJ_GET : KJ_GIVE;
 function kjSums(list){ let give = 0, get = 0; for (const r of list) { if (kjDir(r) === KJ_GET) get += r.amount; else give += r.amount; } return {give, get}; }
 function kjRow(r){
   const b = btn('arch', undefined, () => openKj(r)), text = el('span','text');
-  add(text, el('span','', `${r.who || '(이름 없음)'} · ${r.title}`), r.memo && el('small','', r.memo));
+  add(text, add(el('span','kjname'), el('b','', r.who || '(이름 없음)'), ` · ${r.title}`), r.memo && el('small','', r.memo));
   add(b, el('time','', md(r.date)), el('span', `tag ${kjDir(r) === KJ_GET ? 'in' : 'k-money'}`, kjDir(r)), text, el('span','amt', r.hidden ? '🔒' : won(r.amount)));
   return b;
 }
@@ -1037,22 +1043,15 @@ function kjView(){
     stBox.replaceChildren(kj.dir === '전체'
       ? add(el('div','stats'), stat('받은 것', won(fs.get), () => { kj.dir = KJ_GET; render(); }), stat('준 것', won(fs.give), () => { kj.dir = KJ_GIVE; render(); }))
       : add(el('div','stats'), stat(kj.dir + ' 합계 (누르면 전체)', won(kj.dir === KJ_GET ? fs.get : fs.give), () => { kj.dir = '전체'; render(); }), stat('건수', shown.length + '건')));
-    const parts = [panel(w ? '검색 결과' : '내역', [el('span','', `${shown.length}건`)], ...(shown.length ? [add(el('div','kjgrid'), ...byDate(shown).map(kjRow))] : [el('div','empty', w ? '찾는 기록이 없어요.' : all.length ? '기록이 없어요.' : '아직 경조사 기록이 없어요. 오른쪽 아래 + 경조사 로 적어 보세요.')]))];
-    if (!w && mine.length) {
-      const pm = new Map();
-      for (const r of mine) { const k = r.who || ''; const p = pm.get(k) || {n:0, get:0, give:0}; p.n++; if (kjDir(r) === KJ_GET) p.get += r.amount; else p.give += r.amount; pm.set(k, p); }
-      const pd = el('details', 'glass'), ps = el('summary', '', `사람별 보기 · ${pm.size}명 (눌러서 펼치기)`);
-      ps.style.cssText = 'cursor:pointer;padding:14px 16px;font-weight:700';
-      add(pd, ps, ...[...pm].sort((a, b) => a[0].localeCompare(b[0], 'ko')).map(([name, p]) => {
-        const b = btn('row', undefined, () => { kj.q = name; q.value = name; draw(); scrollTo({top:0}); });
-        return add(b, el('time','', `${p.n}건`), el('span','', name || '(이름 없음)'), el('span','amt', locked ? '🔒' : kj.dir === KJ_GET ? won(p.get) : kj.dir === KJ_GIVE ? won(p.give) : `받 ${won(p.get)} · 준 ${won(p.give)}`));
-      }));
-      parts.push(pd);
-    }
+    const one = w && shown.length && shown.every(r => (r.who || '') === (shown[0].who || '')) ? (shown[0].who || '') : null;
+    const rowOf = r => { const b = kjRow(r); b.onclick = () => { if (!w && r.who) { kj.q = r.who; q.value = r.who; draw(); scrollTo({top:0}); } else openKj(r); }; return b; };
+    const clear = btn('', '← 전체 보기', () => { kj.q = ''; q.value = ''; draw(); });
+    const sub = kjSums(shown), title = one ? `${one} 님의 기록` : w ? '검색 결과' : '내역';
+    const parts = [panel(title, [el('span','', `${shown.length}건${one && !locked ? ' · 받 ' + won(sub.get) + ' · 준 ' + won(sub.give) : ''}`), ...(w ? [clear] : [])], ...(shown.length ? [add(el('div','kjgrid'), ...byDate(shown).map(rowOf))] : [el('div','empty', w ? '찾는 기록이 없어요.' : all.length ? '기록이 없어요.' : '아직 경조사 기록이 없어요. 오른쪽 아래 + 경조사 로 적어 보세요.')]))];
     if (!w && ny.length) {
       const ns = kjSums(ny), d = el('details', 'glass'), sm = el('summary', '', `${KJ_NY} · ${ny.length}건 · ${locked ? '🔒' : won(ns.get + ns.give)} (눌러서 펼치기)`);
       sm.style.cssText = 'cursor:pointer;padding:14px 16px;font-weight:700';
-      add(d, sm, add(el('div','kjgrid'), ...byDate(ny).map(kjRow))); parts.push(d);
+      add(d, sm, add(el('div','kjgrid'), ...byDate(ny).map(rowOf))); parts.push(d);
     }
     box.replaceChildren(...parts);
   };
