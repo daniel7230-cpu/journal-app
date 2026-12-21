@@ -534,7 +534,7 @@ function diaryButton(){
 }
 function homeTrips(){
   const list = trips.filter(t => t.status === 'plan' && (t.end || t.date || '9999') >= TODAY).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
-  const cards = list.slice(0, 3).map(t => { const c = tripCard(t); c.onclick = () => { tab = 'trip'; tr.chip = '계획'; openTripView(t.id); }; return c; });
+  const cards = list.slice(0, 3).map(t => { const c = tripCard(t); c.onclick = () => openTrip(t); return c; });
   return panel('다가오는 나들이', [btn('', list.length > 3 ? `전체 ${list.length}건` : '나들이 보기', () => go('trip'))],
     cards.length ? add(el('div','tgrid'), ...cards) : add(el('div','empty'), '계획 중인 나들이가 없어요. ', btn('', '+ 나들이 계획', () => { go('trip'); openTrip(null); })));
 }

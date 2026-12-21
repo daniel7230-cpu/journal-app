@@ -1,6 +1,6 @@
 {
-  "name": "나의 기록",
-  "short_name": "나의 기록",
+  "name": "일상 기록",
+  "short_name": "일상 기록",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",
