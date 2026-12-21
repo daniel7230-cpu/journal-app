@@ -675,6 +675,12 @@ async function saveHome(change){
 function simpleRows(entries){
   return entries.map(([name, sub, open]) => { const row = el('div','item'), main = btn('name', undefined, open); add(main, el('span','', name), el('small','', sub)); row.append(main); return row; });
 }
+function themePanel(){
+  const now = () => document.documentElement.dataset.theme === 'modern' ? '모던(밝게)' : '아크(어둡게)', box = el('div','chips');
+  const paint = () => [...box.children].forEach(b => b.setAttribute('aria-pressed', b.textContent === now()));
+  for (const [name, t] of [['아크(어둡게)', 'arc'], ['모던(밝게)', 'modern']]) box.append(btn('', name, () => { setTheme(t); paint(); }));
+  paint(); return panel('화면 색', [], box);
+}
 function drawHomeSettings(){
   const label = el('label','', '홈 차트에 보여 줄 분류'), select = el('select');
   select.id = 'h-chart'; options(select, recordCats(), homeSet.chartCat); if (!recordCats().includes(homeSet.chartCat)) select.value = homeSet.chartCat || recordCats()[0];
@@ -686,7 +692,7 @@ function drawHomeSettings(){
   stock.value = stocks.includes(homeSet.stockCat) ? homeSet.stockCat : stock.options[0].value; stock.disabled = !stocks.length;
   stock.onchange = async () => { stock.disabled = true; try { await saveHome({stockCat: stock.value}); toast('저장했어요.'); } catch (e) { toast(e.message); render(); } };
   second.append(stock);
-  $('home-box').replaceChildren(lockPanel(),
+  $('home-box').replaceChildren(themePanel(), lockPanel(),
     panel('가족 (홈 화면)', [btn('', '+ 가족', () => openPerson())], ...(homeSet.people.length
       ? simpleRows(homeSet.people.map(p => [p.name, `${KINDS[p.kind]} · ${p.year}.${p.month}.${p.day}${p.lunar ? ' (음력)' : ''}`, () => openPerson(p)]))
       : [el('div','empty','등록한 가족이 없어요.')])),
@@ -1143,7 +1149,7 @@ $('kjbform').onsubmit = ev => {
     $('kjbdlg').close(); render(); toast(`${done}건 저장했어요.`);
   });
 };
-const NAV = [['home','⌂','홈'], ['list','▤','기록'], ['gyeong','✉','경조사'], ['diary','✎','일기'], ['anni','♥','기념일'], ['set','⚙','설정']];
+const NAV = [['home','⌂','홈'], ['list','▤','기록'], ['diary','✎','일기'], ['anni','♥','기념일'], ['gyeong','✉','경조사'], ['set','⚙','설정']];
 function go(name){ tab = name; words = ''; $('q').value = ''; if (name === 'set') enterSettings(); render(); scrollTo({top:0}); }
 function render(){
   quick.keep();
