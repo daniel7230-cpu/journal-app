@@ -526,6 +526,18 @@ function recentPanel(){
   const list = byDate(records.filter(r => r.date <= TODAY && r.cat !== '경조사비')).slice(0, 5);
   return panel('최근 기록', [btn('', '전체 보기', () => go('list'))], ...(list.length ? list.map(r => line(r, true)) : [el('div','empty','아직 기록이 없어요.')]));
 }
+// 홈: 일기 쓰기 버튼, 계획 중인 나들이 (누르면 바로 그 계획으로)
+function diaryButton(){
+  const box = el('section','glass pad homebtn');
+  add(box, btn('primary', '✎ 오늘 일기 쓰기', () => openDiary(null)));
+  return box;
+}
+function homeTrips(){
+  const list = trips.filter(t => t.status === 'plan' && (t.end || t.date || '9999') >= TODAY).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const cards = list.slice(0, 3).map(t => { const c = tripCard(t); c.onclick = () => { tab = 'trip'; tr.chip = '계획'; openTripView(t.id); }; return c; });
+  return panel('다가오는 나들이', [btn('', list.length > 3 ? `전체 ${list.length}건` : '나들이 보기', () => go('trip'))],
+    cards.length ? add(el('div','tgrid'), ...cards) : add(el('div','empty'), '계획 중인 나들이가 없어요. ', btn('', '+ 나들이 계획', () => { go('trip'); openTrip(null); })));
+}
 function lastYearPanel(){
   const middle = noon(Y - 1, today.getMonth(), today.getDate()), from = shift(middle, -30), to = shift(middle, 30);
   const list = byDate(records.filter(r => r.date >= from && r.date <= to && r.cat !== '경조사비')).slice(0, 8);
@@ -1003,8 +1015,8 @@ function openSpot(date){
 const VIEWS = {
   home(){
     const box = el('div','home');
-    add(box, familyPanel(), carePanel(), recentPanel(), lastYearPanel(), chartPanel());
-    return [alertCard(), box];
+    add(box, homeTrips(), lastYearPanel(), familyPanel(), carePanel(), recentPanel(), chartPanel());
+    return [alertCard(), diaryButton(), box];
   },
   list(){
     const list = records.filter(r => !isDiary(r) && r.cat !== '경조사비' && (filter === '전체' || r.cat === filter));
